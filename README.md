@@ -42,3 +42,9 @@ npm run pack     # addon.zip with its SHA-256
 `tools-src/lib.js` is the shared domain core. A tool script is a single module in HomeMix's sandbox, so
 `scripts/build-tools.mjs` inlines it into `public/tools/*.js` on every build (edit `tools-src/`, not `public/tools/`).
 Release: raise `version` in `public/homemix.json`, tag `vX.Y.Z`; the workflow attaches `addon.zip`.
+
+## Limits worth knowing
+
+- A tool run may make about 100 storage calls, so `board_delete`, `column_delete`, `tag_delete` and `entry_delete` work in passes of about 80 writes. When the answer has `partial: true`, call the tool again with the same arguments until it finishes.
+- `comment_add` refuses at 1000 comments (the HomeMix per-collection limit).
+- The browser prunes the `activities` collection above 800 documents down to the newest 500, so `activity` with an old `since` can be incomplete.
