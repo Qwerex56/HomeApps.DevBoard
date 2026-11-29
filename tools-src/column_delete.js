@@ -1,0 +1,32 @@
+import { list, put, findBoard, findColumn, sortedColumns, columnEntries, orderAt, moveEntryDoc, entryKey, validation, nowIso, WRITE_BUDGET } from './lib.js'
+
+export default async function (args, ctx) {
+  const found = await findBoard(ctx, args.board)
+  if (found.error) return found
+  const board = found.board
+  const col = findColumn(board, args.column_id)
+  if (col.error) return col
+  if (board.columns.length <= 1) return validation('The last column cannot be deleted.')
+  const all = (await list(ctx, 'entries')).map((d) => d.value).filter((e) => e.boardId === board.id)
+  const inside = columnEntries(all, col.column.id)
+  const now = nowIso()
+  if (inside.length) {
+    if (!args.target_column_id) return validation(`The column has ${inside.length} entries: give 'target_column_id' for them.`)
+    const to = findColumn(board, args.target_column_id)
+    if (to.error) return to
+    if (to.column.id === col.column.id) return validation('The target column is the deleted one.')
+    if (inside.length > WRITE_BUDGET) return validation(`Too many entries (${inside.length}) to move in one call; move some first.`)
+    let tail = columnEntries(all, to.column.id)
+    for (const e of inside) {
+      const moved = moveEntryDoc(e, to.column.id, orderAt(tail, tail.length), 'JARVIS', now)
+      tail = [...tail, moved]
+      await put(ctx, 'entries', entryKey(moved), moved)
+    }
+  }
+  board.columns = sortedColumns(board).filter((c) => c.id !== col.column.id)
+  board.columns.forEach((c, i) => (c.order = i))
+  if (board.entryColumnId === col.column.id) board.entryColumnId = board.columns[0].id
+  board.updatedAt = now
+  await put(ctx, 'boards', board.id, board, found.doc.version)
+  return { deleted: true, moved: inside.length, entryColumn: board.columns.find((c) => c.id === board.entryColumnId).name }
+}

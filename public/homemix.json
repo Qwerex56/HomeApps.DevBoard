@@ -1,0 +1,434 @@
+{
+  "homemixVersion": 1,
+  "id": "devboard",
+  "version": "1.0.0",
+  "requires": {
+    "homeApps": "2.4.0"
+  },
+  "name": {
+    "pl": "Tablica dev",
+    "en": "Dev Board"
+  },
+  "description": {
+    "pl": "Osobisty kanban dla dewelopera z integracją GitHuba i narzędziami dla asystenta JARVIS.",
+    "en": "Personal kanban for developers with GitHub state tracking and JARVIS tools."
+  },
+  "icon": "pi-objects-column",
+  "entry": "index.html",
+  "targets": [
+    "User"
+  ],
+  "pages": [
+    {
+      "path": "",
+      "title": {
+        "pl": "Tablica",
+        "en": "Board"
+      },
+      "menu": true
+    }
+  ],
+  "widgets": [
+    {
+      "id": "board-summary",
+      "title": {
+        "pl": "Tablica dev",
+        "en": "Dev Board"
+      },
+      "size": "Small",
+      "sizes": [
+        "Small",
+        "Medium"
+      ],
+      "places": [
+        "Account"
+      ]
+    }
+  ],
+  "capabilities": [
+    "storage.household",
+    "storage.user",
+    "notify"
+  ],
+  "network": [
+    "https://api.github.com"
+  ],
+  "permissions": [],
+  "jarvis": true,
+  "tools": [
+    {
+      "name": "boards",
+      "description": "Lista aktywnych i zarchiwizowanych tablic projektowych.",
+      "action": "script",
+      "readOnly": true
+    },
+    {
+      "name": "board",
+      "description": "Szczegóły tablicy: kolumny, tagi oraz wpisy z podziałem na kolumny.",
+      "action": "script",
+      "readOnly": true,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "entry",
+      "description": "Pobiera pełną treść wpisu, historię, komentarze oraz stan do 5 linków GitHub z pamięci podręcznej link_cache.",
+      "action": "script",
+      "readOnly": true,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "entry": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "search",
+      "description": "Wyszukuje wpisy w tytułach, opisach i komentarzach tablic.",
+      "action": "script",
+      "readOnly": true,
+      "fields": {
+        "query": {
+          "type": "string",
+          "required": true
+        },
+        "board": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "activity",
+      "description": "Pobiera nowe wpisy, przesunięcia i komentarze od wskazanego czasu (lub 7 dni). Na początku pracy z projektem wywołaj devboard_activity.",
+      "action": "script",
+      "readOnly": true,
+      "fields": {
+        "since": {
+          "type": "string"
+        },
+        "board": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "export",
+      "description": "Eksportuje zawartość tablicy do formatu Markdown. Do specyfikacji użyj devboard_export.",
+      "action": "script",
+      "readOnly": true,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "part": {
+          "type": "integer",
+          "default": 1
+        },
+        "exclude_columns": {
+          "type": "string"
+        },
+        "no_comments": {
+          "type": "boolean",
+          "default": false
+        },
+        "group_by": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "overview",
+      "description": "Krótkie podsumowanie liczby zadań w DRAFT i nowości od JARVIS-a (odpowiednik specyfikacyjnego devboard_summary).",
+      "action": "script",
+      "readOnly": true,
+      "fields": {
+        "board": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "board_save",
+      "description": "Tworzy nową tablicę lub aktualizuje istniejącą (nazwa, opis, repo).",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "description": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "board": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "board_delete",
+      "description": "Trwale usuwa tablicę i wszystkie jej wpisy. Wymaga wpisania nazwy tablicy.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "confirm_name": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "column_save",
+      "description": "Dodaje, zmienia nazwę, przestawia lub ustawia kolumnę jako wejściową.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "column_id": {
+          "type": "string"
+        },
+        "order": {
+          "type": "integer"
+        },
+        "is_entry": {
+          "type": "boolean"
+        }
+      }
+    },
+    {
+      "name": "column_delete",
+      "description": "Usuwa kolumnę. Jeśli zawiera wpisy, wymaga podania docelowej kolumny.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "column_id": {
+          "type": "string",
+          "required": true
+        },
+        "target_column_id": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "entry_add",
+      "description": "Dodaje 1 lub do 10 wpisów (JSON array w batch_json lub pojedynczy wpis) do kolumny wejściowej.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "title": {
+          "type": "string",
+          "required": false
+        },
+        "description": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "string"
+        },
+        "links": {
+          "type": "string"
+        },
+        "batch_json": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "entry_update",
+      "description": "Aktualizuje tytuł, opis, tagi lub linki wskazanego wpisu.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "entry": {
+          "type": "string",
+          "required": true
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "string"
+        },
+        "links": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "entry_move",
+      "description": "Przenosi wpis (lub do 10 wpisów w batch_json) do innej kolumny i/lub na inną pozycję.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "entry": {
+          "type": "string",
+          "required": false
+        },
+        "target_column": {
+          "type": "string",
+          "required": false
+        },
+        "target_order": {
+          "type": "integer"
+        },
+        "batch_json": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "entry_delete",
+      "description": "Usuwa wpis wraz z jego komentarzami.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "entry": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "tag_save",
+      "description": "Tworzy nowy tag własny na tablicy lub modyfikuje istniejący.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        },
+        "color": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "tag_delete",
+      "description": "Usuwa tag własny z tablicy i ze wszystkich oznaczonych nim wpisów.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "comment_add",
+      "description": "Dodaje komentarz pod wskazanym wpisem (podpisany jako JARVIS).",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "entry": {
+          "type": "string",
+          "required": true
+        },
+        "text": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "comment_edit",
+      "description": "Modyfikuje treść komentarza.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "comment_id": {
+          "type": "string",
+          "required": true
+        },
+        "text": {
+          "type": "string",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "comment_delete",
+      "description": "Usuwa komentarz.",
+      "action": "script",
+      "readOnly": false,
+      "fields": {
+        "board": {
+          "type": "string",
+          "required": true
+        },
+        "comment_id": {
+          "type": "string",
+          "required": true
+        }
+      }
+    }
+  ]
+}
