@@ -1,4 +1,4 @@
-import { put, findBoard, findEntry, createCommentDoc, createActivityDoc, commentKey, validateText, validation, nowIso, authorLabel, settingsOf, MAX_COMMENT } from './lib.js'
+import { list, put, findBoard, findEntry, createCommentDoc, createActivityDoc, commentKey, validateText, validation, nowIso, authorLabel, settingsOf, MAX_COMMENT, MAX_DOCS } from './lib.js'
 
 // Signed with authorName from settings/config; "JARVIS · w Twoim imieniu" when there is none.
 export default async function (args, ctx) {
@@ -8,6 +8,7 @@ export default async function (args, ctx) {
   if (found.error) return found
   const e = await findEntry(ctx, found.board, args.entry)
   if (e.error) return e
+  if ((await list(ctx, 'comments')).length >= MAX_DOCS) return validation('The comment limit (1000) is reached; delete some comments first.')
   const author = authorLabel(await settingsOf(ctx))
   const now = nowIso()
   const comment = createCommentDoc(e.entry, args.text, author, true, now)

@@ -460,6 +460,7 @@ export default async function (args, ctx) {
   if (found.error) return found
   const e = await findEntry(ctx, found.board, args.entry)
   if (e.error) return e
+  if ((await list(ctx, 'comments')).length >= MAX_DOCS) return validation('The comment limit (1000) is reached; delete some comments first.')
   const author = authorLabel(await settingsOf(ctx))
   const now = nowIso()
   const comment = createCommentDoc(e.entry, args.text, author, true, now)
