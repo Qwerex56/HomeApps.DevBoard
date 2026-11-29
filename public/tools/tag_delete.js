@@ -461,9 +461,11 @@ export default async function (args, ctx) {
   const tag = hit.item
   if (tag.builtin) return validation('Built-in tags cannot be deleted (hide them in the board settings).')
   const tagged = (await list(ctx, 'entries')).map((d) => d.value).filter((e) => e.boardId === board.id && e.tags.includes(tag.id))
-  if (tagged.length > WRITE_BUDGET) return validation('Too many entries carry this tag to delete it in one call.')
   const now = nowIso()
-  for (const e of tagged) await put(ctx, 'entries', entryKey(e), { ...e, tags: e.tags.filter((id) => id !== tag.id), updatedAt: now })
+  const pass = tagged.slice(0, WRITE_BUDGET - 1)
+  for (const e of pass) await put(ctx, 'entries', entryKey(e), { ...e, tags: e.tags.filter((id) => id !== tag.id), updatedAt: now })
+  if (tagged.length > pass.length)
+    return { deleted: false, partial: true, remaining: tagged.length - pass.length, message: 'Part of the entries was cleaned; call tag_delete again to finish.' }
   board.tags = board.tags.filter((t) => t.id !== tag.id)
   board.updatedAt = now
   await put(ctx, 'boards', board.id, board, found.doc.version)

@@ -15,13 +15,16 @@ export default async function (args, ctx) {
     const to = findColumn(board, args.target_column_id)
     if (to.error) return to
     if (to.column.id === col.column.id) return validation('The target column is the deleted one.')
-    if (inside.length > WRITE_BUDGET) return validation(`Too many entries (${inside.length}) to move in one call; move some first.`)
+    // Passes: the board document is written last (one write reserved), so a big column takes several calls.
+    const pass = inside.slice(0, WRITE_BUDGET - 1)
     let tail = columnEntries(all, to.column.id)
-    for (const e of inside) {
+    for (const e of pass) {
       const moved = moveEntryDoc(e, to.column.id, orderAt(tail, tail.length), 'JARVIS', now)
       tail = [...tail, moved]
       await put(ctx, 'entries', entryKey(moved), moved)
     }
+    if (inside.length > pass.length)
+      return { deleted: false, partial: true, moved: pass.length, remaining: inside.length - pass.length, message: 'Part of the entries was moved; call column_delete again to finish.' }
   }
   board.columns = sortedColumns(board).filter((c) => c.id !== col.column.id)
   board.columns.forEach((c, i) => (c.order = i))
