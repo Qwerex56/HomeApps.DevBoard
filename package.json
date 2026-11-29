@@ -1,0 +1,26 @@
+{
+  "name": "devboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "tools": "node scripts/build-tools.mjs",
+    "build": "node scripts/build-tools.mjs && vite build",
+    "dev": "node scripts/build-tools.mjs && (vite build --watch & homemix dev)",
+    "check": "npm run build && homemix check",
+    "pack": "npm run build && homemix pack",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "@home-apps/css": "^3.0.0",
+    "@home-apps/vue": "^3.0.0",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@home-apps/homemix": "^3.0.0",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "typescript": "~5.9.0",
+    "vite": "^8.0.0",
+    "vitest": "^5.1.0"
+  }
+}
