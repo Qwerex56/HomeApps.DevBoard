@@ -19,14 +19,19 @@ export default async function (args, ctx) {
   const board = found.board
   const all = (await list(ctx, 'entries')).map((d) => d.value)
   if (all.length + inputs.length > MAX_DOCS) return validation('The entry limit (1000) would be exceeded.')
+  const resolved = []
+  for (let i = 0; i < inputs.length; i++) {
+    const tags = resolveTags(board, inputs[i].tags)
+    if (tags.error) return validation(`Item ${i + 1}: ${tags.message}`)
+    resolved.push(tags.ids)
+  }
   const by = authorLabel(await settingsOf(ctx))
   const now = nowIso()
   let siblings = columnEntries(all.filter((e) => e.boardId === board.id), board.entryColumnId)
   const created = []
-  for (const input of inputs) {
-    const tags = resolveTags(board, input.tags)
-    if (tags.error) return tags
-    const entry = createEntryDoc(board, { title: input.title, description: input.description, tags: tags.ids, links: parseLinks(input.links) }, siblings, now)
+  for (let i = 0; i < inputs.length; i++) {
+    const input = inputs[i]
+    const entry = createEntryDoc(board, { title: input.title, description: input.description, tags: resolved[i], links: parseLinks(input.links) }, siblings, now)
     siblings = [entry, ...siblings]
     await put(ctx, 'entries', `${board.id}_${entry.id}`, entry)
     const activity = createActivityDoc('entry_created', board, entry, 'Dodano wpis', by, true, now)
