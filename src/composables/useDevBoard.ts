@@ -134,6 +134,7 @@ function createDevBoard() {
   async function logActivity(type: ActivityDoc['type'], b: BoardDoc, e: EntryDoc, details: string) {
     const a = core.createActivityDoc(type, b, e, details, author.value, false, new Date().toISOString())
     await save('activities', a.id, a)
+    void pruneActivities()
   }
   async function pruneActivities() {
     const docs = activities.items.value
@@ -234,7 +235,6 @@ function createDevBoard() {
       const e = core.createEntryDoc(b, { title, columnId: column }, core.columnEntries(boardEntries.value, column), new Date().toISOString()) as EntryDoc
       await save('entries', core.entryKey(e), e)
       await logActivity('entry_created', b, e, 'Dodano wpis')
-      void pruneActivities()
     })
   }
   const updateEntry = (e: EntryDoc, patch: { title: string; description: string; tags: string[]; links: string }) =>
