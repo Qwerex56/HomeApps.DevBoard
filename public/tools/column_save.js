@@ -473,6 +473,7 @@ export default async function (args, ctx) {
   const index = args.order == null ? (args.column_id ? sortedColumns(board).findIndex((c) => c.id === target.id) : others.length) : Math.max(0, Math.min(Number(args.order), others.length))
   others.splice(index, 0, target)
   others.forEach((c, i) => (c.order = i))
+  board.columns = others
   if (args.is_entry === true) board.entryColumnId = target.id
   board.updatedAt = nowIso()
   await put(ctx, 'boards', board.id, board, found.doc.version)
