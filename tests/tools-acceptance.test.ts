@@ -81,6 +81,17 @@ describe('text limits (spec 2.2-2.7, ADR 2.1.2)', () => {
 })
 
 describe('batch entry_move and entry_add (ADR 3.2 A.2, spec 2.10)', () => {
+  it('entry_move fails with a conflict when the entry was edited after it was read', async () => {
+    const key = `${board.id}_e0`
+    const { ctx } = world({ entries: { [key]: entry('e0', draft.id, 0, 'Wpis 0') } })
+    const list = ctx.data.list
+    ctx.data.list = async (c: string, ...rest: any[]) => {
+      const docs = await (list as any)(c, ...rest)
+      if (c === 'entries') await ctx.data.put('entries', key, { ...docs[0].value, title: 'Edited' }, { scope: 'user' })
+      return docs
+    }
+    await expect((await tool('entry_move'))({ board: board.id, entry: 'e0', target_column: 'done' }, ctx)).rejects.toThrow('conflict')
+  })
   it('entry_move moves 10 entries in one call', async () => {
     const seeded: Record<string, unknown> = {}
     for (let i = 0; i < 10; i++) seeded[`${board.id}_e${i}`] = entry(`e${i}`, draft.id, i, `Wpis ${i}`)

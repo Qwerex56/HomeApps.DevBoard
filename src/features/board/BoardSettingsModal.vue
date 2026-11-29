@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { TAG_PALETTE } from '../../../tools-src/lib.js'
 import { useDevBoard } from '../../composables/useDevBoard'
 import Modal from './Modal.vue'
@@ -7,10 +7,10 @@ import Modal from './Modal.vue'
 // Name, repo, columns, tags, archive and delete of the open board.
 const emit = defineEmits<{ close: [] }>()
 const b = useDevBoard()
-const board = b.board.value!
-const name = ref(board.name)
-const description = ref(board.description ?? '')
-const repo = ref(board.repo ?? '')
+const board = computed(() => b.board.value!)
+const name = ref(board.value.name)
+const description = ref(board.value.description ?? '')
+const repo = ref(board.value.repo ?? '')
 const newColumn = ref('')
 const newTag = ref('')
 const tagColor = ref(TAG_PALETTE[3])
@@ -31,12 +31,12 @@ async function removeColumn(id: string) {
   await b.deleteColumn(id, has ? moveTo.value[id] : null)
 }
 async function archive() {
-  if (await b.updateBoard({ archived: !board.archived })) emit('close')
+  if (await b.updateBoard({ archived: !board.value.archived })) emit('close')
 }
 async function remove() {
-  if (confirmName.value === board.name && (await b.deleteBoard(board))) emit('close')
+  if (confirmName.value === board.value.name && (await b.deleteBoard(board.value))) emit('close')
 }
-const showInWidget = () => b.saveSettings({ selectedWidgetBoardId: board.id })
+const showInWidget = () => b.saveSettings({ selectedWidgetBoardId: board.value.id })
 </script>
 
 <template>
