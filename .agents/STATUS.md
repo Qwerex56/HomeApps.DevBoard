@@ -4,7 +4,8 @@ Written only by the Coordinator (agent teams).
 
 | Feature | Stage | State | Branch | ADR | Updated |
 |---|---|---|---|---|---|
-| devboard | ADR | done (accepted, not yet committed in HomeApps; run-feature commits it) | - | ../HomeApps/specs/devboard-adr.md | 2026-11-29 |
+| devboard | ADR | done (accepted) | - | ../HomeApps/specs/devboard-adr.md | 2026-11-29 |
+| devboard | 1.0.0 add-on | done (no remote: commits on branch; review 2 rounds, DA approved; no UI component tests) | feat/devboard | ../HomeApps/specs/devboard-adr.md | 2026-11-29 |
 
 ## Decisions
 - 2026-11-29 (owner): repo created for the spec debate (`/spec-debate --repo ../HomeApps.DevBoard`).
