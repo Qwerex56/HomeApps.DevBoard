@@ -1,7 +1,7 @@
 {
   "homemixVersion": 1,
   "id": "devboard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "requires": {
     "homeApps": "2.4.0"
   },
@@ -10,12 +10,13 @@
     "en": "Dev Board"
   },
   "description": {
-    "pl": "Osobisty kanban dla dewelopera z integracją GitHuba i narzędziami dla asystenta JARVIS.",
-    "en": "Personal kanban for developers with GitHub state tracking and JARVIS tools."
+    "pl": "Kanban dla dewelopera na koncie lub dla całego domu (tablice z rolami edytor/czytelnik), z integracją GitHuba i narzędziami dla asystenta JARVIS.",
+    "en": "Kanban for developers on an account or for a whole household (boards with editor/viewer roles), with GitHub state tracking and JARVIS tools."
   },
   "icon": "pi-objects-column",
   "entry": "index.html",
   "targets": [
+    "Household",
     "User"
   ],
   "pages": [
@@ -41,6 +42,7 @@
         "Medium"
       ],
       "places": [
+        "Household",
         "Account"
       ]
     }
@@ -48,6 +50,7 @@
   "capabilities": [
     "storage.household",
     "storage.user",
+    "household.members",
     "notify"
   ],
   "network": [
@@ -58,7 +61,7 @@
   "tools": [
     {
       "name": "boards",
-      "description": "Lista aktywnych i zarchiwizowanych tablic projektowych.",
+      "description": "Lista tablic (aktywnych i zarchiwizowanych), do których osoba ma dostęp, z miejscem (dom/konto) i rolą. Gdy dodatek jest w wielu miejscach, podaj parametr household: nazwę domu albo \"my account\".",
       "action": "script",
       "readOnly": true
     },
@@ -92,7 +95,7 @@
     },
     {
       "name": "search",
-      "description": "Wyszukuje wpisy w tytułach, opisach i komentarzach tablic.",
+      "description": "Wyszukuje wpisy w tytułach, opisach i komentarzach tablic. Gdy dodatek jest w wielu miejscach, podaj parametr household: nazwę domu albo \"my account\".",
       "action": "script",
       "readOnly": true,
       "fields": {
@@ -110,7 +113,7 @@
     },
     {
       "name": "activity",
-      "description": "Pobiera nowe wpisy, przesunięcia i komentarze od wskazanego czasu (lub 7 dni). Na początku pracy z projektem wywołaj devboard_activity.",
+      "description": "Pobiera nowe wpisy, przesunięcia i komentarze od wskazanego czasu (lub 7 dni). Na początku pracy z projektem wywołaj devboard_activity. Gdy dodatek jest w wielu miejscach, podaj parametr household: nazwę domu albo \"my account\".",
       "action": "script",
       "readOnly": true,
       "fields": {
@@ -150,7 +153,7 @@
     },
     {
       "name": "overview",
-      "description": "Krótkie podsumowanie liczby zadań w DRAFT i nowości od JARVIS-a (odpowiednik specyfikacyjnego devboard_summary).",
+      "description": "Krótkie podsumowanie liczby zadań w DRAFT i nowości od JARVIS-a (odpowiednik specyfikacyjnego devboard_summary). Gdy dodatek jest w wielu miejscach, podaj parametr household: nazwę domu albo \"my account\".",
       "action": "script",
       "readOnly": true,
       "fields": {

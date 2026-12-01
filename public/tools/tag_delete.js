@@ -2,7 +2,6 @@
 // Shared domain core: used by the tool scripts (inlined into public/tools/*.js by scripts/build-tools.mjs, because a
 // script is a single module in HomeMix's Jint sandbox) and by the web UI (imported). Plain ES2020, no dependencies.
 
-const SCOPE = 'user'
 const MAX_BOARD_NAME = 80
 const MAX_TITLE = 120
 const MAX_DESCRIPTION = 2000
@@ -18,6 +17,10 @@ const ANSWER_BUDGET = 3800
 /** A tool run may make 100 ctx calls: stop deleting or moving in bulk well before that. */
 const WRITE_BUDGET = 80
 const FALLBACK_AUTHOR = 'JARVIS · w Twoim imieniu'
+const FORBIDDEN_BOARD = { error: 'forbidden', message: 'Brak uprawnień do tej tablicy.' }
+const FORBIDDEN_GUEST_CREATE = { error: 'forbidden', message: 'Goście nie zakładają tablic.' }
+const FORBIDDEN_COMMENT = { error: 'forbidden', message: 'Brak uprawnień do tej tablicy: edytor nie może zmieniać cudzego komentarza.' }
+const CONFLICT = { error: 'conflict', message: 'Wpis zmienił się w międzyczasie.' }
 const DEFAULT_COLUMNS = ['DRAFT', 'READY', 'WORKING ON', 'DONE']
 const BUILTIN_TAGS = [
   { id: 'pomysl', name: 'pomysł', color: '#f59e0b' },
@@ -192,7 +195,8 @@ function resolveRef(items, ref, idOf, nameOf, what = 'item') {
   return { error: 'not_found', message: `No ${what} matches "${text}".`, candidates: candidates(items).slice(0, 10) }
 }
 
-const byOrder = (a, b) => a.order - b.order
+const byOrder = (a, b) =>
+  a.order - b.order || String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')) || String(a.id).localeCompare(String(b.id))
 
 const sortedColumns = (board) => [...board.columns].sort(byOrder)
 
@@ -217,7 +221,7 @@ function validateText(value, label, max, required) {
   return null
 }
 
-function createBoardDoc(input, now) {
+function createBoardDoc(input, now, owner) {
   const columns = DEFAULT_COLUMNS.map((name, order) => ({ id: randomHex(8), name, order }))
   const name = String(input.name).trim()
   const doc = {
@@ -232,6 +236,10 @@ function createBoardDoc(input, now) {
   }
   if (input.description && String(input.description).trim()) doc.description = String(input.description).trim()
   if (input.repo && String(input.repo).trim()) doc.repo = String(input.repo).trim()
+  if (owner) {
+    doc.ownerId = owner.id
+    doc.members = [{ userId: owner.id, role: 'editor', name: owner.name, avatarUrl: owner.avatarUrl ?? null, addedAt: now }]
+  }
   return doc
 }
 
@@ -251,7 +259,7 @@ function resolveTags(board, input) {
 }
 
 /** A new entry on top of its column. `siblings` are the column's entries. */
-function createEntryDoc(board, input, siblings, now) {
+function createEntryDoc(board, input, siblings, now, author) {
   const columnId = input.columnId ?? board.entryColumnId
   const entry = {
     id: newId(),
@@ -266,21 +274,28 @@ function createEntryDoc(board, input, siblings, now) {
     updatedAt: now,
   }
   if (input.description && String(input.description).trim()) entry.description = String(input.description).trim()
+  if (author) {
+    entry.authorId = author.id
+    entry.authorName = author.name
+    if (author.assistant) entry.createdByAssistant = true
+  }
   return entry
 }
 
-function moveEntryDoc(entry, toColumnId, order, by, now) {
+function moveEntryDoc(entry, toColumnId, order, by, now, byUserId) {
   const moved = { ...entry, columnId: toColumnId, order, updatedAt: now }
   if (toColumnId !== entry.columnId)
-    moved.history = [...entry.history, { fromColumn: entry.columnId, toColumn: toColumnId, at: now, by }]
+    moved.history = [...entry.history, { fromColumn: entry.columnId, toColumn: toColumnId, at: now, by, ...(byUserId ? { byUserId } : {}) }]
   return moved
 }
 
 const entryKey = (entry) => `${entry.boardId}_${entry.id}`
 const commentKey = (comment) => `${comment.entryId}_${comment.id}`
 
-function createCommentDoc(entry, text, authorName, isAssistant, now) {
-  return { id: newId(), boardId: entry.boardId, entryId: entry.id, authorName, isAssistant, text: String(text).trim(), createdAt: now, updatedAt: now }
+function createCommentDoc(entry, text, authorName, isAssistant, now, authorId) {
+  const doc = { id: newId(), boardId: entry.boardId, entryId: entry.id, authorName, isAssistant, text: String(text).trim(), createdAt: now, updatedAt: now }
+  if (authorId) doc.authorId = authorId
+  return doc
 }
 
 /** What the assistant's comments are signed with: the name from settings, or the fallback. */
@@ -294,8 +309,10 @@ function commentLabel(comment) {
 
 const activityKey = (now) => `${now.replace(/\D/g, '').slice(0, 14)}_${randomHex(6)}`
 
-function createActivityDoc(type, board, entry, details, by, isAssistant, now) {
-  return { id: activityKey(now), boardId: board.id, type, entryId: entry.id, title: entry.title, details, by, isAssistant, at: now }
+function createActivityDoc(type, board, entry, details, by, isAssistant, now, actorId) {
+  const doc = { id: activityKey(now), boardId: board.id, type, entryId: entry.id, title: entry.title, details, by, isAssistant, at: now }
+  if (actorId) doc.actorId = actorId
+  return doc
 }
 
 const columnName = (board, id) => board.columns.find((c) => c.id === id)?.name ?? id
@@ -347,6 +364,7 @@ function renderMarkdown(board, entries, comments, cacheDocs, options = {}) {
 
   const entryLines = (e) => {
     const out = [`### ${e.title}`]
+    if (e.authorName) out.push(`Autor: ${e.authorName}`)
     if (options.groupBy === 'tag') out.push(`Kolumna: ${columnName(board, e.columnId)}`)
     if (e.tags.length) out.push(`Tagi: ${e.tags.map(tagName).join(', ')}`)
     if (e.description) out.push('', e.description)
@@ -415,24 +433,124 @@ function pageOf(text, part = 1, size = CHUNK) {
   return `Część ${n}/${parts.length}${next}:\n${parts[n - 1]}`
 }
 
+// ---- roles ----
+
+const HOUSEHOLD_MANAGERS = ['Admin', 'Owner']
+const NO_ACCESS = { effectiveRole: 'viewer', canView: false, canEdit: false, canManage: false, isMember: false, ownerDeparted: false }
+
+/** Board members who are still in the household (everyone when `liveMembers` is unknown); a Guest of the household is a viewer at most. */
+function effectiveMembers(board, liveMembers) {
+  const out = []
+  for (const m of board.members ?? []) {
+    if (!liveMembers) {
+      out.push(m)
+      continue
+    }
+    const live = liveMembers.find((l) => l.id === m.userId)
+    if (live) out.push(live.role === 'Guest' && m.role !== 'viewer' ? { ...m, role: 'viewer' } : m)
+  }
+  return out
+}
+
+/** The board without members who left the household; a no-op when `liveMembers` is unknown. */
+function pruneDepartedMembers(board, liveMembers) {
+  if (!liveMembers || !board.members) return board
+  return { ...board, members: board.members.filter((m) => liveMembers.some((l) => l.id === m.userId)) }
+}
+
+/** What a person may do on a board: { effectiveRole, canView, canEdit, canManage, isMember, managedAsAdmin?, ownerDeparted }. The same for the UI and the tools. */
+function resolveBoardAccess(board, meId, myHouseholdRole, liveMembers, isHousehold) {
+  if (!isHousehold) return { effectiveRole: 'owner', canView: true, canEdit: true, canManage: true, isMember: true, ownerDeparted: false }
+  if (!myHouseholdRole) return { ...NO_ACCESS }
+  if (myHouseholdRole === 'Guest') {
+    if (!(board.members ?? []).some((m) => m.userId === meId)) return { ...NO_ACCESS }
+    return { effectiveRole: 'viewer', canView: true, canEdit: false, canManage: false, isMember: true, ownerDeparted: false }
+  }
+  const active = effectiveMembers(board, liveMembers)
+  const ownerActive = !!board.ownerId && (!liveMembers || liveMembers.some((l) => l.id === board.ownerId && l.role !== 'Guest'))
+  const ownerDeparted = !ownerActive
+  const own = active.find((m) => m.userId === meId)
+  if (ownerActive && board.ownerId === meId) return { effectiveRole: 'owner', canView: true, canEdit: true, canManage: true, isMember: true, ownerDeparted }
+  if (HOUSEHOLD_MANAGERS.includes(myHouseholdRole))
+    return { effectiveRole: own ? own.role : 'admin', canView: true, canEdit: true, canManage: true, isMember: !!own, managedAsAdmin: !own, ownerDeparted }
+  if (own) return { effectiveRole: own.role, canView: true, canEdit: own.role === 'editor', canManage: false, isMember: true, ownerDeparted }
+  return { ...NO_ACCESS, ownerDeparted }
+}
+
+/** A person edits or deletes a comment: anyone on the account; in a household an editor only their own, a manager any. */
+function canModifyComment(comment, access, meId, isHousehold) {
+  if (!isHousehold) return true
+  return !!access.canEdit && (!!access.canManage || (!!comment.authorId && comment.authorId === meId))
+}
+
+/** The person's name: settings, then the household name, then a fallback. */
+const resolvePersonName = (settings, ctxUser, isHousehold) =>
+  (settings && String(settings.authorName ?? '').trim()) || String(ctxUser?.name ?? '').trim() || (isHousehold ? 'Domownik' : FALLBACK_AUTHOR)
+
+/** What an assistant's actions are signed with in a history: "JARVIS · w imieniu Ania". */
+const assistantActorLabel = (personName) => (personName === FALLBACK_AUTHOR ? FALLBACK_AUTHOR : `JARVIS · w imieniu ${personName}`)
+
+/** 1-2 capital letters for an avatar. */
+function initialsOf(name) {
+  const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean)
+  return parts.slice(0, 2).map((p) => p[0].toUpperCase()).join('')
+}
+
 // ---- helpers for tool scripts (ctx is the HomeMix tool context) ----
 
-const list = (ctx, collection) => ctx.data.list(collection, SCOPE)
-const get = (ctx, collection, key) => ctx.data.get(collection, key, SCOPE)
-const put = (ctx, collection, key, value, version) => ctx.data.put(collection, key, value, version == null ? { scope: SCOPE } : { scope: SCOPE, version })
-const remove = (ctx, collection, key) => ctx.data.delete(collection, key, { scope: SCOPE })
+const listIn = (ctx, collection, scope) => ctx.data.list(collection, scope)
+const getIn = (ctx, collection, key, scope) => ctx.data.get(collection, key, scope)
+async function putIn(ctx, collection, key, value, scope, version) {
+  try {
+    return await ctx.data.put(collection, key, value, version == null ? { scope } : { scope, version })
+  } catch (e) {
+    if (e && e.code === 'homemix.conflict') return { ...CONFLICT }
+    throw e
+  }
+}
+const removeIn = (ctx, collection, key, scope) => ctx.data.delete(collection, key, { scope })
 
-/** The board a tool names: { board, doc } or the error object to return. */
-async function findBoard(ctx, ref) {
-  const docs = await list(ctx, 'boards')
-  const found = resolveRef(docs, ref, (d) => d.value.id, (d) => d.value.name, 'board')
-  if (found.error) return { error: found.error, message: found.message, candidates: found.candidates }
-  return { board: found.item.value, doc: found.item }
+/** Where the tool runs and who runs it: the account or a household, the person's role there and, for Member and above, the household's people. */
+async function openToolEnv(ctx) {
+  const info = await ctx.context()
+  const isHousehold = info.installation.target === 'Household'
+  const myHouseholdRole = isHousehold ? (info.household?.myRole ?? null) : null
+  const liveMembers = isHousehold && myHouseholdRole && myHouseholdRole !== 'Guest' ? await ctx.members() : null
+  return {
+    ctx,
+    isHousehold,
+    boardScope: isHousehold ? 'household' : 'user',
+    myHouseholdRole,
+    me: info.user,
+    liveMembers,
+    place: isHousehold ? `dom ${info.household.name}` : 'moje konto',
+  }
+}
+
+const list = (env, collection) => listIn(env.ctx, collection, env.boardScope)
+const get = (env, collection, key) => getIn(env.ctx, collection, key, env.boardScope)
+const put = (env, collection, key, value, version) => putIn(env.ctx, collection, key, value, env.boardScope, version)
+const remove = (env, collection, key) => removeIn(env.ctx, collection, key, env.boardScope)
+
+const accessOf = (env, board) => resolveBoardAccess(board, env.me.id, env.myHouseholdRole, env.liveMembers, env.isHousehold)
+
+/** The boards the person may see: [{ board, doc, access }]. */
+async function visibleBoards(env) {
+  const docs = await list(env, 'boards')
+  return docs.map((doc) => ({ board: doc.value, doc, access: accessOf(env, doc.value) })).filter((x) => x.access.canView)
+}
+
+/** The board a tool names, among those the person can see: { board, doc, access } or the error object to return. */
+async function findBoard(env, ref) {
+  const visible = await visibleBoards(env)
+  const found = resolveRef(visible, ref, (x) => x.board.id, (x) => x.board.name, 'board')
+  if (found.error) return { error: found.error, message: found.message, place: env.place, candidates: found.candidates }
+  return found.item
 }
 
 /** The entry of a board a tool names: { entry, doc, docs } (docs: every entry doc of the board) or an error object. */
-async function findEntry(ctx, board, ref) {
-  const docs = (await list(ctx, 'entries')).filter((d) => d.value.boardId === board.id)
+async function findEntry(env, board, ref) {
+  const docs = (await list(env, 'entries')).filter((d) => d.value.boardId === board.id)
   const found = resolveRef(docs, ref, (d) => d.value.id, (d) => d.value.title, 'entry')
   if (found.error) return { error: found.error, message: found.message, candidates: found.candidates }
   return { entry: found.item.value, doc: found.item, docs }
@@ -443,9 +561,13 @@ function findColumn(board, ref) {
   return found.error ? { error: found.error, message: found.message, candidates: found.candidates } : { column: found.item }
 }
 
-async function settingsOf(ctx) {
-  return (await get(ctx, 'settings', 'config'))?.value ?? { pushNotifications: true }
+/** The person's private settings: always the account's `user` scope, never the household's. */
+async function settingsOf(env) {
+  return (await getIn(env.ctx, 'settings', 'config', 'user'))?.value ?? { pushNotifications: true }
 }
+
+const personNameOf = async (env) => resolvePersonName(await settingsOf(env), env.me, env.isHousehold)
+const authorOf = (env, name) => ({ id: env.me.id, name, assistant: true })
 
 const nowIso = () => new Date().toISOString()
 const validation = (message) => ({ error: 'validation', message })
@@ -453,21 +575,24 @@ const brief = (e, board) => ({ id: e.id, title: e.title, column: columnName(boar
 
 
 export default async function (args, ctx) {
-  const found = await findBoard(ctx, args.board)
+  const env = await openToolEnv(ctx)
+  const found = await findBoard(env, args.board)
   if (found.error) return found
-  const board = found.board
+  if (!found.access.canManage) return { ...FORBIDDEN_BOARD }
+  const board = JSON.parse(JSON.stringify(found.board))
   const hit = resolveRef(board.tags, args.name, (t) => t.id, (t) => t.name, 'tag')
   if (hit.error) return hit
   const tag = hit.item
   if (tag.builtin) return validation('Built-in tags cannot be deleted (hide them in the board settings).')
-  const tagged = (await list(ctx, 'entries')).map((d) => d.value).filter((e) => e.boardId === board.id && e.tags.includes(tag.id))
+  const tagged = (await list(env, 'entries')).map((d) => d.value).filter((e) => e.boardId === board.id && e.tags.includes(tag.id))
   const now = nowIso()
   const pass = tagged.slice(0, WRITE_BUDGET - 1)
-  for (const e of pass) await put(ctx, 'entries', entryKey(e), { ...e, tags: e.tags.filter((id) => id !== tag.id), updatedAt: now })
+  for (const e of pass) await put(env, 'entries', entryKey(e), { ...e, tags: e.tags.filter((id) => id !== tag.id), updatedAt: now })
   if (tagged.length > pass.length)
     return { deleted: false, partial: true, remaining: tagged.length - pass.length, message: 'Part of the entries was cleaned; call tag_delete again to finish.' }
   board.tags = board.tags.filter((t) => t.id !== tag.id)
   board.updatedAt = now
-  await put(ctx, 'boards', board.id, board, found.doc.version)
+  const saved = await put(env, 'boards', board.id, board, found.doc.version)
+  if (saved?.error) return saved
   return { deleted: true, name: tag.name, entries: tagged.length }
 }

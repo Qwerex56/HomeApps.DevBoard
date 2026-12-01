@@ -1,4 +1,4 @@
-import { list, put, findBoard, findColumn, resolveRef, columnEntries, orderAt, moveEntryDoc, createActivityDoc, columnName, parseBatch, validation, nowIso, authorLabel, settingsOf, entryKey, MAX_BATCH } from './lib.js'
+import { openToolEnv, list, put, findBoard, findColumn, resolveRef, columnEntries, orderAt, moveEntryDoc, createActivityDoc, columnName, parseBatch, validation, nowIso, personNameOf, assistantActorLabel, entryKey, MAX_BATCH, FORBIDDEN_BOARD } from './lib.js'
 
 // One entry ('entry' + 'target_column') or up to 10 in 'batch_json': [{ entry, target_column, target_order? }]. target_order is the 0-based place in the column, default the top.
 export default async function (args, ctx) {
@@ -10,13 +10,16 @@ export default async function (args, ctx) {
     moves = batch.items
   } else if (args.entry && args.target_column) moves = [{ entry: args.entry, target_column: args.target_column, target_order: args.target_order }]
   else return validation("Either 'entry' with 'target_column' or 'batch_json' must be provided")
-  const found = await findBoard(ctx, args.board)
+  const env = await openToolEnv(ctx)
+  const found = await findBoard(env, args.board)
   if (found.error) return found
+  if (!found.access.canEdit) return { ...FORBIDDEN_BOARD }
   const board = found.board
-  const docs = (await list(ctx, 'entries')).filter((d) => d.value.boardId === board.id)
+  const docs = (await list(env, 'entries')).filter((d) => d.value.boardId === board.id)
   const versions = new Map(docs.map((d) => [d.value.id, d.version]))
   let entries = docs.map((d) => d.value)
-  const by = authorLabel(await settingsOf(ctx))
+  const personName = await personNameOf(env)
+  const by = assistantActorLabel(personName)
   const now = nowIso()
   const plan = []
   for (const m of moves) {
@@ -30,14 +33,15 @@ export default async function (args, ctx) {
   for (const step of plan) {
     const current = entries.find((e) => e.id === step.entry.id)
     const siblings = columnEntries(entries, step.column.id).filter((e) => e.id !== current.id)
-    const next = moveEntryDoc(current, step.column.id, orderAt(siblings, step.index), by, now)
+    const next = moveEntryDoc(current, step.column.id, orderAt(siblings, step.index), by, now, env.me.id)
     entries = entries.map((e) => (e.id === next.id ? next : e))
-    const saved = await put(ctx, 'entries', entryKey(next), next, versions.get(next.id))
+    const saved = await put(env, 'entries', entryKey(next), next, versions.get(next.id))
+    if (saved?.error) return saved
     if (saved && saved.version != null) versions.set(next.id, saved.version)
     else versions.delete(next.id)
     if (next.columnId !== current.columnId) {
-      const a = createActivityDoc('entry_moved', board, next, `${columnName(board, current.columnId)} -> ${step.column.name}`, by, true, now)
-      await put(ctx, 'activities', a.id, a)
+      const a = createActivityDoc('entry_moved', board, next, `${columnName(board, current.columnId)} -> ${step.column.name}`, personName, true, now, env.me.id)
+      await put(env, 'activities', a.id, a)
     }
     moved.push({ id: next.id, title: next.title, column: step.column.name })
   }
