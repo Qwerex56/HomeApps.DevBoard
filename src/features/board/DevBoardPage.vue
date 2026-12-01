@@ -49,7 +49,7 @@ const move = (e: EntryDoc) => (moving.value = e.id)
           <option value="">Wybierz tablicę…</option>
           <template v-if="b.isHousehold.value">
             <option v-for="x in archivedCurrent" :key="x.id" :value="x.id">{{ x.name }}</option>
-            <optgroup label="Moje tablice">
+            <optgroup v-if="b.myBoards.value.some((y) => !y.archived)" label="Moje tablice">
               <option v-for="x in b.myBoards.value.filter((y) => !y.archived)" :key="x.id" :value="x.id">{{ x.name }}</option>
             </optgroup>
             <optgroup v-if="b.otherAdminBoards.value.some((y) => !y.archived)" label="Inne tablice domu">
