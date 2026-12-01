@@ -71,3 +71,24 @@ describe('deletes in passes', () => {
     expect(values('comments')).toHaveLength(0)
   })
 })
+
+describe('bulk deletes keep the entry version', () => {
+  const stale = (ctx: any) => {
+    const list = ctx.data.list
+    ctx.data.list = async (c: string, ...rest: any[]) => (await list(c, ...rest)).map((d: any) => (c === 'entries' ? { ...d, version: 99 } : d))
+  }
+  it('column_delete answers a conflict when an entry changed meanwhile', async () => {
+    const { ctx, values } = makeCtx({ boards: { [board.id]: board }, entries: { [`${board.id}_a`]: entry('a', draft.id, 0) } })
+    stale(ctx)
+    const res = await (await tool('column_delete'))({ board: board.id, column_id: draft.id, target_column_id: ready.id }, ctx)
+    expect(res.error).toBe('conflict')
+    expect(values('boards')[0].columns).toHaveLength(board.columns.length)
+  })
+  it('tag_delete answers a conflict when an entry changed meanwhile', async () => {
+    const { ctx, values } = makeCtx({ boards: { [board.id]: board }, entries: { [`${board.id}_a`]: entry('a', draft.id, 0, { tags: ['custom'] }) } })
+    stale(ctx)
+    const res = await (await tool('tag_delete'))({ board: board.id, name: 'custom' }, ctx)
+    expect(res.error).toBe('conflict')
+    expect(values('boards')[0].tags.some((t: any) => t.id === 'custom')).toBe(true)
+  })
+})
