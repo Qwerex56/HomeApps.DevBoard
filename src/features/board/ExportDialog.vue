@@ -13,7 +13,7 @@ const groupBy = ref<'column' | 'tag'>('column')
 const copied = ref(false)
 
 const text = computed(() =>
-  renderMarkdown(b.board.value!, b.boardEntries.value, b.comments.items.value.map((d) => d.value).filter((c) => c.boardId === b.boardId.value), b.linkCache.items.value, {
+  renderMarkdown(b.board.value!, b.boardEntries.value, b.comments.items.value.map((d) => d.value).filter((c) => c.boardId === b.boardId.value), b.cacheDocs.value, {
     excludeColumns: excluded.value,
     noComments: noComments.value,
     groupBy: groupBy.value,
