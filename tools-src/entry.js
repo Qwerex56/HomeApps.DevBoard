@@ -1,15 +1,16 @@
-import { list, findBoard, findEntry, overlayLinks, columnName, fitList, commentLabel } from './lib.js'
+import { openToolEnv, list, findBoard, findEntry, overlayLinks, columnName, fitList, commentLabel } from './lib.js'
 
 // Link state comes from link_cache only (the browser fills it); nothing is fetched here.
 export default async function (args, ctx) {
-  const found = await findBoard(ctx, args.board)
+  const env = await openToolEnv(ctx)
+  const found = await findBoard(env, args.board)
   if (found.error) return found
-  const board = found.board
-  const e = await findEntry(ctx, board, args.entry)
+  const { board, access } = found
+  const e = await findEntry(env, board, args.entry)
   if (e.error) return e
   const entry = e.entry
-  const cache = await list(ctx, 'link_cache')
-  const comments = (await list(ctx, 'comments'))
+  const cache = await list(env, 'link_cache')
+  const comments = (await list(env, 'comments'))
     .map((d) => d.value)
     .filter((c) => c.entryId === entry.id)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -17,7 +18,10 @@ export default async function (args, ctx) {
   const result = {
     id: entry.id,
     board: board.name,
+    place: env.place,
+    role: access.effectiveRole,
     title: entry.title,
+    author: entry.authorName ?? null,
     column: columnName(board, entry.columnId),
     description: entry.description ?? null,
     tags: entry.tags.map((id) => board.tags.find((t) => t.id === id)?.name ?? id),

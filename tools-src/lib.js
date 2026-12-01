@@ -1,7 +1,6 @@
 // Shared domain core: used by the tool scripts (inlined into public/tools/*.js by scripts/build-tools.mjs, because a
 // script is a single module in HomeMix's Jint sandbox) and by the web UI (imported). Plain ES2020, no dependencies.
 
-export const SCOPE = 'user'
 export const MAX_BOARD_NAME = 80
 export const MAX_TITLE = 120
 export const MAX_DESCRIPTION = 2000
@@ -17,6 +16,10 @@ export const ANSWER_BUDGET = 3800
 /** A tool run may make 100 ctx calls: stop deleting or moving in bulk well before that. */
 export const WRITE_BUDGET = 80
 export const FALLBACK_AUTHOR = 'JARVIS · w Twoim imieniu'
+export const FORBIDDEN_BOARD = { error: 'forbidden', message: 'Brak uprawnień do tej tablicy.' }
+export const FORBIDDEN_GUEST_CREATE = { error: 'forbidden', message: 'Goście nie zakładają tablic.' }
+export const FORBIDDEN_COMMENT = { error: 'forbidden', message: 'Brak uprawnień do tej tablicy: edytor nie może zmieniać cudzego komentarza.' }
+export const CONFLICT = { error: 'conflict', message: 'Wpis zmienił się w międzyczasie.' }
 export const DEFAULT_COLUMNS = ['DRAFT', 'READY', 'WORKING ON', 'DONE']
 export const BUILTIN_TAGS = [
   { id: 'pomysl', name: 'pomysł', color: '#f59e0b' },
@@ -191,7 +194,8 @@ export function resolveRef(items, ref, idOf, nameOf, what = 'item') {
   return { error: 'not_found', message: `No ${what} matches "${text}".`, candidates: candidates(items).slice(0, 10) }
 }
 
-const byOrder = (a, b) => a.order - b.order
+export const byOrder = (a, b) =>
+  a.order - b.order || String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')) || String(a.id).localeCompare(String(b.id))
 
 export const sortedColumns = (board) => [...board.columns].sort(byOrder)
 
@@ -216,7 +220,7 @@ export function validateText(value, label, max, required) {
   return null
 }
 
-export function createBoardDoc(input, now) {
+export function createBoardDoc(input, now, owner) {
   const columns = DEFAULT_COLUMNS.map((name, order) => ({ id: randomHex(8), name, order }))
   const name = String(input.name).trim()
   const doc = {
@@ -231,6 +235,10 @@ export function createBoardDoc(input, now) {
   }
   if (input.description && String(input.description).trim()) doc.description = String(input.description).trim()
   if (input.repo && String(input.repo).trim()) doc.repo = String(input.repo).trim()
+  if (owner) {
+    doc.ownerId = owner.id
+    doc.members = [{ userId: owner.id, role: 'editor', name: owner.name, avatarUrl: owner.avatarUrl ?? null, addedAt: now }]
+  }
   return doc
 }
 
@@ -250,7 +258,7 @@ export function resolveTags(board, input) {
 }
 
 /** A new entry on top of its column. `siblings` are the column's entries. */
-export function createEntryDoc(board, input, siblings, now) {
+export function createEntryDoc(board, input, siblings, now, author) {
   const columnId = input.columnId ?? board.entryColumnId
   const entry = {
     id: newId(),
@@ -265,21 +273,28 @@ export function createEntryDoc(board, input, siblings, now) {
     updatedAt: now,
   }
   if (input.description && String(input.description).trim()) entry.description = String(input.description).trim()
+  if (author) {
+    entry.authorId = author.id
+    entry.authorName = author.name
+    if (author.assistant) entry.createdByAssistant = true
+  }
   return entry
 }
 
-export function moveEntryDoc(entry, toColumnId, order, by, now) {
+export function moveEntryDoc(entry, toColumnId, order, by, now, byUserId) {
   const moved = { ...entry, columnId: toColumnId, order, updatedAt: now }
   if (toColumnId !== entry.columnId)
-    moved.history = [...entry.history, { fromColumn: entry.columnId, toColumn: toColumnId, at: now, by }]
+    moved.history = [...entry.history, { fromColumn: entry.columnId, toColumn: toColumnId, at: now, by, ...(byUserId ? { byUserId } : {}) }]
   return moved
 }
 
 export const entryKey = (entry) => `${entry.boardId}_${entry.id}`
 export const commentKey = (comment) => `${comment.entryId}_${comment.id}`
 
-export function createCommentDoc(entry, text, authorName, isAssistant, now) {
-  return { id: newId(), boardId: entry.boardId, entryId: entry.id, authorName, isAssistant, text: String(text).trim(), createdAt: now, updatedAt: now }
+export function createCommentDoc(entry, text, authorName, isAssistant, now, authorId) {
+  const doc = { id: newId(), boardId: entry.boardId, entryId: entry.id, authorName, isAssistant, text: String(text).trim(), createdAt: now, updatedAt: now }
+  if (authorId) doc.authorId = authorId
+  return doc
 }
 
 /** What the assistant's comments are signed with: the name from settings, or the fallback. */
@@ -293,8 +308,10 @@ export function commentLabel(comment) {
 
 export const activityKey = (now) => `${now.replace(/\D/g, '').slice(0, 14)}_${randomHex(6)}`
 
-export function createActivityDoc(type, board, entry, details, by, isAssistant, now) {
-  return { id: activityKey(now), boardId: board.id, type, entryId: entry.id, title: entry.title, details, by, isAssistant, at: now }
+export function createActivityDoc(type, board, entry, details, by, isAssistant, now, actorId) {
+  const doc = { id: activityKey(now), boardId: board.id, type, entryId: entry.id, title: entry.title, details, by, isAssistant, at: now }
+  if (actorId) doc.actorId = actorId
+  return doc
 }
 
 export const columnName = (board, id) => board.columns.find((c) => c.id === id)?.name ?? id
@@ -346,6 +363,7 @@ export function renderMarkdown(board, entries, comments, cacheDocs, options = {}
 
   const entryLines = (e) => {
     const out = [`### ${e.title}`]
+    if (e.authorName) out.push(`Autor: ${e.authorName}`)
     if (options.groupBy === 'tag') out.push(`Kolumna: ${columnName(board, e.columnId)}`)
     if (e.tags.length) out.push(`Tagi: ${e.tags.map(tagName).join(', ')}`)
     if (e.description) out.push('', e.description)
@@ -414,24 +432,124 @@ export function pageOf(text, part = 1, size = CHUNK) {
   return `Część ${n}/${parts.length}${next}:\n${parts[n - 1]}`
 }
 
+// ---- roles ----
+
+const HOUSEHOLD_MANAGERS = ['Admin', 'Owner']
+const NO_ACCESS = { effectiveRole: 'viewer', canView: false, canEdit: false, canManage: false, isMember: false, ownerDeparted: false }
+
+/** Board members who are still in the household (everyone when `liveMembers` is unknown); a Guest of the household is a viewer at most. */
+export function effectiveMembers(board, liveMembers) {
+  const out = []
+  for (const m of board.members ?? []) {
+    if (!liveMembers) {
+      out.push(m)
+      continue
+    }
+    const live = liveMembers.find((l) => l.id === m.userId)
+    if (live) out.push(live.role === 'Guest' && m.role !== 'viewer' ? { ...m, role: 'viewer' } : m)
+  }
+  return out
+}
+
+/** The board without members who left the household; a no-op when `liveMembers` is unknown. */
+export function pruneDepartedMembers(board, liveMembers) {
+  if (!liveMembers || !board.members) return board
+  return { ...board, members: board.members.filter((m) => liveMembers.some((l) => l.id === m.userId)) }
+}
+
+/** What a person may do on a board: { effectiveRole, canView, canEdit, canManage, isMember, managedAsAdmin?, ownerDeparted }. The same for the UI and the tools. */
+export function resolveBoardAccess(board, meId, myHouseholdRole, liveMembers, isHousehold) {
+  if (!isHousehold) return { effectiveRole: 'owner', canView: true, canEdit: true, canManage: true, isMember: true, ownerDeparted: false }
+  if (!myHouseholdRole) return { ...NO_ACCESS }
+  if (myHouseholdRole === 'Guest') {
+    if (!(board.members ?? []).some((m) => m.userId === meId)) return { ...NO_ACCESS }
+    return { effectiveRole: 'viewer', canView: true, canEdit: false, canManage: false, isMember: true, ownerDeparted: false }
+  }
+  const active = effectiveMembers(board, liveMembers)
+  const ownerActive = !!board.ownerId && (!liveMembers || liveMembers.some((l) => l.id === board.ownerId && l.role !== 'Guest'))
+  const ownerDeparted = !ownerActive
+  const own = active.find((m) => m.userId === meId)
+  if (ownerActive && board.ownerId === meId) return { effectiveRole: 'owner', canView: true, canEdit: true, canManage: true, isMember: true, ownerDeparted }
+  if (HOUSEHOLD_MANAGERS.includes(myHouseholdRole))
+    return { effectiveRole: own ? own.role : 'admin', canView: true, canEdit: true, canManage: true, isMember: !!own, managedAsAdmin: !own, ownerDeparted }
+  if (own) return { effectiveRole: own.role, canView: true, canEdit: own.role === 'editor', canManage: false, isMember: true, ownerDeparted }
+  return { ...NO_ACCESS, ownerDeparted }
+}
+
+/** A person edits or deletes a comment: anyone on the account; in a household an editor only their own, a manager any. */
+export function canModifyComment(comment, access, meId, isHousehold) {
+  if (!isHousehold) return true
+  return !!access.canEdit && (!!access.canManage || (!!comment.authorId && comment.authorId === meId))
+}
+
+/** The person's name: settings, then the household name, then a fallback. */
+export const resolvePersonName = (settings, ctxUser, isHousehold) =>
+  (settings && String(settings.authorName ?? '').trim()) || String(ctxUser?.name ?? '').trim() || (isHousehold ? 'Domownik' : FALLBACK_AUTHOR)
+
+/** What an assistant's actions are signed with in a history: "JARVIS · w imieniu Ania". */
+export const assistantActorLabel = (personName) => (personName === FALLBACK_AUTHOR ? FALLBACK_AUTHOR : `JARVIS · w imieniu ${personName}`)
+
+/** 1-2 capital letters for an avatar. */
+export function initialsOf(name) {
+  const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean)
+  return parts.slice(0, 2).map((p) => p[0].toUpperCase()).join('')
+}
+
 // ---- helpers for tool scripts (ctx is the HomeMix tool context) ----
 
-export const list = (ctx, collection) => ctx.data.list(collection, SCOPE)
-export const get = (ctx, collection, key) => ctx.data.get(collection, key, SCOPE)
-export const put = (ctx, collection, key, value, version) => ctx.data.put(collection, key, value, version == null ? { scope: SCOPE } : { scope: SCOPE, version })
-export const remove = (ctx, collection, key) => ctx.data.delete(collection, key, { scope: SCOPE })
+export const listIn = (ctx, collection, scope) => ctx.data.list(collection, scope)
+export const getIn = (ctx, collection, key, scope) => ctx.data.get(collection, key, scope)
+export async function putIn(ctx, collection, key, value, scope, version) {
+  try {
+    return await ctx.data.put(collection, key, value, version == null ? { scope } : { scope, version })
+  } catch (e) {
+    if (e && (e.code === 'homemix.conflict' || e.code === 'homemix.document_conflict')) return { ...CONFLICT }
+    throw e
+  }
+}
+export const removeIn = (ctx, collection, key, scope) => ctx.data.delete(collection, key, { scope })
 
-/** The board a tool names: { board, doc } or the error object to return. */
-export async function findBoard(ctx, ref) {
-  const docs = await list(ctx, 'boards')
-  const found = resolveRef(docs, ref, (d) => d.value.id, (d) => d.value.name, 'board')
-  if (found.error) return { error: found.error, message: found.message, candidates: found.candidates }
-  return { board: found.item.value, doc: found.item }
+/** Where the tool runs and who runs it: the account or a household, the person's role there and, for Member and above, the household's people. */
+export async function openToolEnv(ctx) {
+  const info = await ctx.context()
+  const isHousehold = info.installation.target === 'Household'
+  const myHouseholdRole = isHousehold ? (info.household?.myRole ?? null) : null
+  const liveMembers = isHousehold && myHouseholdRole && myHouseholdRole !== 'Guest' ? await ctx.members() : null
+  return {
+    ctx,
+    isHousehold,
+    boardScope: isHousehold ? 'household' : 'user',
+    myHouseholdRole,
+    me: info.user,
+    liveMembers,
+    place: isHousehold ? `dom ${info.household.name}` : 'moje konto',
+  }
+}
+
+export const list = (env, collection) => listIn(env.ctx, collection, env.boardScope)
+export const get = (env, collection, key) => getIn(env.ctx, collection, key, env.boardScope)
+export const put = (env, collection, key, value, version) => putIn(env.ctx, collection, key, value, env.boardScope, version)
+export const remove = (env, collection, key) => removeIn(env.ctx, collection, key, env.boardScope)
+
+export const accessOf = (env, board) => resolveBoardAccess(board, env.me.id, env.myHouseholdRole, env.liveMembers, env.isHousehold)
+
+/** The boards the person may see: [{ board, doc, access }]. */
+export async function visibleBoards(env) {
+  const docs = await list(env, 'boards')
+  return docs.map((doc) => ({ board: doc.value, doc, access: accessOf(env, doc.value) })).filter((x) => x.access.canView)
+}
+
+/** The board a tool names, among those the person can see: { board, doc, access } or the error object to return. */
+export async function findBoard(env, ref) {
+  const visible = await visibleBoards(env)
+  const found = resolveRef(visible, ref, (x) => x.board.id, (x) => x.board.name, 'board')
+  if (found.error) return { error: found.error, message: found.message, place: env.place, candidates: found.candidates }
+  return found.item
 }
 
 /** The entry of a board a tool names: { entry, doc, docs } (docs: every entry doc of the board) or an error object. */
-export async function findEntry(ctx, board, ref) {
-  const docs = (await list(ctx, 'entries')).filter((d) => d.value.boardId === board.id)
+export async function findEntry(env, board, ref) {
+  const docs = (await list(env, 'entries')).filter((d) => d.value.boardId === board.id)
   const found = resolveRef(docs, ref, (d) => d.value.id, (d) => d.value.title, 'entry')
   if (found.error) return { error: found.error, message: found.message, candidates: found.candidates }
   return { entry: found.item.value, doc: found.item, docs }
@@ -442,9 +560,13 @@ export function findColumn(board, ref) {
   return found.error ? { error: found.error, message: found.message, candidates: found.candidates } : { column: found.item }
 }
 
-export async function settingsOf(ctx) {
-  return (await get(ctx, 'settings', 'config'))?.value ?? { pushNotifications: true }
+/** The person's private settings: always the account's `user` scope, never the household's. */
+export async function settingsOf(env) {
+  return (await getIn(env.ctx, 'settings', 'config', 'user'))?.value ?? { pushNotifications: true }
 }
+
+export const personNameOf = async (env) => resolvePersonName(await settingsOf(env), env.me, env.isHousehold)
+export const authorOf = (env, name) => ({ id: env.me.id, name, assistant: true })
 
 export const nowIso = () => new Date().toISOString()
 export const validation = (message) => ({ error: 'validation', message })

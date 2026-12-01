@@ -1,13 +1,25 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { TAG_PALETTE } from '../../../tools-src/lib.js'
 import { useDevBoard } from '../../composables/useDevBoard'
+import BoardMembersPanel from './BoardMembersPanel.vue'
 import Modal from './Modal.vue'
 
-// Name, repo, columns, tags, archive and delete of the open board.
+// Name, repo, columns, tags, archive and delete of the open board (tab "Ustawienia") and its people (tab "Członkowie", household only).
+const props = defineProps<{ tab?: 'settings' | 'members' }>()
 const emit = defineEmits<{ close: [] }>()
 const b = useDevBoard()
 const board = computed(() => b.board.value!)
+const canManage = computed(() => b.boardAccess.value.canManage)
+const active = ref<'settings' | 'members'>(props.tab ?? (canManage.value ? 'settings' : 'members'))
+const problem = ref('')
+// Losing the right to manage: in a household the tab of people stays, on an account there is nothing left to show.
+watch(canManage, (can) => {
+  if (can) return
+  if (b.isHousehold.value && b.boardAccess.value.canView) active.value = 'members'
+  else emit('close')
+})
+watch(() => b.boardAccess.value.canView, (can) => !can && emit('close'))
 const name = ref(board.value.name)
 const description = ref(board.value.description ?? '')
 const repo = ref(board.value.repo ?? '')
@@ -18,6 +30,15 @@ const confirmName = ref('')
 const deleting = ref(false)
 const moveTo = ref<Record<string, string>>({})
 
+// A change made by somebody else flows into the form, unless this person already edited that field.
+watch(
+  () => [b.board.value?.name ?? '', b.board.value?.description ?? '', b.board.value?.repo ?? ''] as const,
+  ([n, d, r], [on, od, or]) => {
+    if (name.value === on) name.value = n
+    if (description.value === od) description.value = d
+    if (repo.value === or) repo.value = r
+  },
+)
 const saveInfo = () => b.updateBoard({ name: name.value.trim(), description: description.value.trim() || undefined, repo: repo.value.trim() || undefined })
 async function addColumn() {
   if (newColumn.value.trim() && (await b.addColumn(newColumn.value))) newColumn.value = ''
@@ -27,7 +48,11 @@ async function addTag() {
 }
 async function removeColumn(id: string) {
   const has = b.boardEntries.value.some((e) => e.columnId === id)
-  if (has && !moveTo.value[id]) return void window.alert('Wybierz kolumnę, do której przejdą wpisy.')
+  problem.value = ''
+  if (has && !moveTo.value[id]) {
+    problem.value = 'Wybierz kolumnę, do której przejdą wpisy.'
+    return
+  }
   await b.deleteColumn(id, has ? moveTo.value[id] : null)
 }
 async function archive() {
@@ -37,10 +62,19 @@ async function remove() {
   if (confirmName.value === board.value.name && (await b.deleteBoard(board.value))) emit('close')
 }
 const showInWidget = () => b.saveSettings({ selectedWidgetBoardId: board.value.id })
+const householdDefault = computed(() => b.householdWidget.value.defaultBoardId === board.value.id)
+const setHouseholdDefault = () => b.saveHouseholdWidget(householdDefault.value ? undefined : board.value.id)
 </script>
 
 <template>
-  <Modal title="Ustawienia tablicy" @close="emit('close')">
+  <Modal :title="active === 'members' && !canManage ? 'Członkowie tablicy' : 'Ustawienia tablicy'" @close="emit('close')">
+    <div v-if="b.isHousehold.value" class="hm-tabs" role="tablist" aria-label="Ustawienia tablicy">
+      <button v-if="canManage" id="bs-tab-settings" type="button" role="tab" :aria-selected="active === 'settings'" aria-controls="bs-panel" @click="active = 'settings'">Ustawienia</button>
+      <button id="bs-tab-members" type="button" role="tab" :aria-selected="active === 'members'" aria-controls="bs-panel" @click="active = 'members'">Członkowie</button>
+    </div>
+    <div id="bs-panel" role="tabpanel" :aria-labelledby="active === 'members' ? 'bs-tab-members' : 'bs-tab-settings'" class="hm-stack">
+    <BoardMembersPanel v-if="active === 'members' && b.isHousehold.value" />
+    <template v-else-if="canManage">
     <div class="hm-field">
       <label class="hm-label" for="b-name">Nazwa</label>
       <input id="b-name" v-model="name" class="hm-input" maxlength="80" />
@@ -55,8 +89,12 @@ const showInWidget = () => b.saveSettings({ selectedWidgetBoardId: board.value.i
     </div>
     <div class="hm-row">
       <button type="button" class="hm-button" :disabled="!name.trim()" @click="saveInfo">Zapisz</button>
-      <button type="button" class="hm-button secondary" @click="showInWidget">Pokaż w widżecie</button>
+      <button type="button" class="hm-button secondary" @click="showInWidget">Pokaż w moim widżecie</button>
+      <button v-if="b.isHousehold.value" type="button" class="hm-button secondary" @click="setHouseholdDefault">
+        {{ householdDefault ? 'Nie jest już domyślną tablicą widżetu domu' : 'Ustaw jako domyślną tablicę widżetu domu' }}
+      </button>
     </div>
+    <p v-if="problem" class="hm-badge warn" role="alert">{{ problem }}</p>
 
     <h3 class="hm-subtitle">Kolumny</h3>
     <ul class="hm-stack plain">
@@ -91,7 +129,7 @@ const showInWidget = () => b.saveSettings({ selectedWidgetBoardId: board.value.i
     </div>
     <div class="hm-row wrap">
       <input v-model="newTag" class="hm-input grow" maxlength="24" placeholder="Nowy tag" aria-label="Nowy tag" @keydown.enter.prevent="addTag" />
-      <button v-for="c in TAG_PALETTE" :key="c" type="button" class="swatch" :class="{ on: tagColor === c }" :style="{ background: c }" :aria-label="`Kolor ${c}`" @click="tagColor = c" />
+      <button v-for="c in TAG_PALETTE" :key="c" type="button" class="swatch" :class="{ on: tagColor === c }" :aria-pressed="tagColor === c" :style="{ background: c }" :aria-label="`Kolor ${c}`" @click="tagColor = c" />
       <button type="button" class="hm-button secondary" @click="addTag">Dodaj tag</button>
     </div>
 
@@ -103,12 +141,18 @@ const showInWidget = () => b.saveSettings({ selectedWidgetBoardId: board.value.i
       <input id="b-confirm" v-model="confirmName" class="hm-input" />
       <button type="button" class="hm-button danger" :disabled="confirmName !== board.name" @click="remove">Usuń na stałe</button>
     </div>
+    </template>
+    </div>
   </Modal>
 </template>
 
 <style scoped>
 .wrap {
   flex-wrap: wrap;
+}
+.hm-tabs {
+  overflow-x: auto;
+  flex-wrap: nowrap;
 }
 .plain {
   list-style: none;

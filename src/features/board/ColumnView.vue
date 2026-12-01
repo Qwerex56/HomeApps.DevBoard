@@ -19,6 +19,7 @@ async function add() {
 /** Drop on a card = before it; drop on the column's free space = at the end. */
 async function drop(e: DragEvent, index: number | null) {
   over.value = false
+  if (!b.boardAccess.value.canEdit) return
   const id = e.dataTransfer?.getData('text/plain')
   const entry = b.boardEntries.value.find((x) => x.id === id)
   if (!entry) return
@@ -31,16 +32,16 @@ async function drop(e: DragEvent, index: number | null) {
     class="column hm-stack"
     :class="{ over }"
     :aria-label="column.name"
-    @dragover.prevent="over = true"
+    @dragover="b.boardAccess.value.canEdit && ($event.preventDefault(), (over = true))"
     @dragleave.self="over = false"
-    @drop.prevent="drop($event, null)"
+    @drop="b.boardAccess.value.canEdit && ($event.preventDefault(), drop($event, null))"
   >
     <header class="hm-row hm-between">
       <strong>{{ column.name }}</strong>
       <span class="hm-badge">{{ b.byColumn(column.id).length }}</span>
     </header>
     <input
-      v-if="isEntry()"
+      v-if="isEntry() && b.boardAccess.value.canEdit"
       v-model="quick"
       class="hm-input"
       type="text"
@@ -50,7 +51,7 @@ async function drop(e: DragEvent, index: number | null) {
       @keydown.enter.prevent="add"
     />
     <div v-if="!b.byColumn(column.id).length" class="hm-empty drop">Brak zadań</div>
-    <div v-for="(entry, i) in b.byColumn(column.id)" :key="entry.id" @dragover.prevent @drop.prevent.stop="drop($event, i)">
+    <div v-for="(entry, i) in b.byColumn(column.id)" :key="entry.id" @dragover="b.boardAccess.value.canEdit && $event.preventDefault()" @drop="b.boardAccess.value.canEdit && ($event.preventDefault(), $event.stopPropagation(), drop($event, i))">
       <EntryCard :entry="entry" @open="emit('open', entry)" @move="emit('move', entry)" />
     </div>
   </section>

@@ -40,7 +40,7 @@ describe('deletes in passes', () => {
     const args = { board: board.id, column_id: draft.id, target_column_id: ready.id }
     const first = await del(args, ctx)
     expect(first).toMatchObject({ partial: true, moved: 79, remaining: 121 })
-    expect(store.boards[board.id].value.columns).toHaveLength(4)
+    expect(store.user.boards[board.id].value.columns).toHaveLength(4)
     expect((await del(args, ctx)).partial).toBe(true)
     expect(await del(args, ctx)).toMatchObject({ deleted: true, moved: 42 })
     const all = values('entries') as any[]
@@ -48,17 +48,17 @@ describe('deletes in passes', () => {
     expect(all.every((e) => e.columnId === ready.id)).toBe(true)
     expect(all.map((e) => e.id)).toHaveLength(new Set(all.map((e) => e.id)).size)
     expect(new Set(all.map((e) => e.order)).size).toBe(200)
-    expect(store.boards[board.id].value.columns.map((c: any) => c.id)).not.toContain(draft.id)
+    expect(store.user.boards[board.id].value.columns.map((c: any) => c.id)).not.toContain(draft.id)
   })
   it('tag_delete strips a tag from 150 entries over two calls', async () => {
     const entries = many(150, (i) => entry(`e${i}`, draft.id, i, { tags: ['custom'] }), (e) => `${board.id}_${e.id}`)
     const { ctx, values, store } = makeCtx({ boards: { [board.id]: board }, entries })
     const del = await tool('tag_delete')
     expect(await del({ board: board.id, name: 'wlasny' }, ctx)).toMatchObject({ partial: true, remaining: 71 })
-    expect(store.boards[board.id].value.tags.some((t: any) => t.id === 'custom')).toBe(true)
+    expect(store.user.boards[board.id].value.tags.some((t: any) => t.id === 'custom')).toBe(true)
     expect((await del({ board: board.id, name: 'wlasny' }, ctx)).deleted).toBe(true)
     expect((values('entries') as any[]).every((e) => e.tags.length === 0)).toBe(true)
-    expect(store.boards[board.id].value.tags.some((t: any) => t.id === 'custom')).toBe(false)
+    expect(store.user.boards[board.id].value.tags.some((t: any) => t.id === 'custom')).toBe(false)
   })
   it('entry_delete with 150 comments takes two calls and keeps the entry until the last', async () => {
     const comments = many(150, (i) => comment(`c${i}`, 'a'), (c) => `a_${c.id}`)
@@ -69,5 +69,26 @@ describe('deletes in passes', () => {
     expect((await del({ board: board.id, entry: 'a' }, ctx)).deleted).toBe(true)
     expect(values('entries')).toHaveLength(0)
     expect(values('comments')).toHaveLength(0)
+  })
+})
+
+describe('bulk deletes keep the entry version', () => {
+  const stale = (ctx: any) => {
+    const list = ctx.data.list
+    ctx.data.list = async (c: string, ...rest: any[]) => (await list(c, ...rest)).map((d: any) => (c === 'entries' ? { ...d, version: 99 } : d))
+  }
+  it('column_delete answers a conflict when an entry changed meanwhile', async () => {
+    const { ctx, values } = makeCtx({ boards: { [board.id]: board }, entries: { [`${board.id}_a`]: entry('a', draft.id, 0) } })
+    stale(ctx)
+    const res = await (await tool('column_delete'))({ board: board.id, column_id: draft.id, target_column_id: ready.id }, ctx)
+    expect(res.error).toBe('conflict')
+    expect(values('boards')[0].columns).toHaveLength(board.columns.length)
+  })
+  it('tag_delete answers a conflict when an entry changed meanwhile', async () => {
+    const { ctx, values } = makeCtx({ boards: { [board.id]: board }, entries: { [`${board.id}_a`]: entry('a', draft.id, 0, { tags: ['custom'] }) } })
+    stale(ctx)
+    const res = await (await tool('tag_delete'))({ board: board.id, name: 'custom' }, ctx)
+    expect(res.error).toBe('conflict')
+    expect(values('boards')[0].tags.some((t: any) => t.id === 'custom')).toBe(true)
   })
 })

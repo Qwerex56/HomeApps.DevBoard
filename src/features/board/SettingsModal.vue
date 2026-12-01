@@ -25,10 +25,18 @@ async function save() {
     <div class="hm-field">
       <label class="hm-label" for="s-name">Twoje imię (podpis asystenta)</label>
       <input id="s-name" v-model="authorName" class="hm-input" maxlength="40" placeholder="Adrian" />
-      <p class="hm-muted hm-small">Komentarze JARVIS-a podpisane są „JARVIS · w imieniu &lt;imię&gt;”. Bez imienia: „JARVIS · w Twoim imieniu”.</p>
+      <p class="hm-muted hm-small">Komentarze JARVIS-a podpisane są „JARVIS · w imieniu &lt;imię&gt;”. Bez imienia: {{ b.isHousehold.value ? 'używam Twojego imienia z domu' : '„JARVIS · w Twoim imieniu”' }}.</p>
     </div>
-    <label class="hm-switch hm-row"><input v-model="push" type="checkbox" /><span /> Powiadomienia o zmianach JARVIS-a</label>
-    <p class="hm-muted hm-small">Powiadomienia push są generowane, gdy strona tablicy jest otwarta w przeglądarce.</p>
+    <template v-if="b.isHousehold.value">
+      <p class="hm-muted hm-small">
+        Token i imię są prywatne: zapisane tylko dla Ciebie, nie dla reszty domu. Powiadomienia o zmianach na wspólnych tablicach dostają pozostali członkowie tablicy; wyciszysz je w ustawieniach powiadomień HomeApps (dodatek „Tablica dev” lub cały dom).
+        Powiadomienia wysyła otwarta karta osoby, która zmieniła tablicę, a cała instalacja ma wspólny limit 30 powiadomień push na godzinę.
+      </p>
+    </template>
+    <template v-else>
+      <label class="hm-switch hm-row"><input v-model="push" type="checkbox" /><span /> Powiadomienia o zmianach JARVIS-a</label>
+      <p class="hm-muted hm-small">Powiadomienia push są generowane, gdy strona tablicy jest otwarta w przeglądarce.</p>
+    </template>
     <div class="hm-row">
       <button type="button" class="hm-button" @click="save">Zapisz</button>
       <button type="button" class="hm-button secondary" @click="emit('close')">Anuluj</button>

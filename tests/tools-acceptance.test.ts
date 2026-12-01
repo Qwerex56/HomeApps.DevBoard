@@ -90,7 +90,7 @@ describe('batch entry_move and entry_add (ADR 3.2 A.2, spec 2.10)', () => {
       if (c === 'entries') await ctx.data.put('entries', key, { ...docs[0].value, title: 'Edited' }, { scope: 'user' })
       return docs
     }
-    await expect((await tool('entry_move'))({ board: board.id, entry: 'e0', target_column: 'done' }, ctx)).rejects.toThrow('conflict')
+    expect(await (await tool('entry_move'))({ board: board.id, entry: 'e0', target_column: 'done' }, ctx)).toEqual({ error: 'conflict', message: 'Wpis zmienił się w międzyczasie.' })
   })
   it('entry_move moves 10 entries in one call', async () => {
     const seeded: Record<string, unknown> = {}

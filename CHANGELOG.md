@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.1.0 - 2026-12-01
+
+Household boards. The add-on can now be installed in a household as well as on an account; the two installations are
+independent.
+
+### Added
+
+- Installation in a household (by an Admin or Owner). Boards are shared with the members they are added to, as editors
+  or viewers. Guests can be added only as viewers and cannot create boards.
+- Board owner, board members and transfer of a board. Household Admins and Owner manage every board of the household and
+  are marked as such; a board whose owner left the household stays manageable by them.
+- Authorship: entries, comments and history show who wrote or moved them; the assistant's comments read
+  `JARVIS · w imieniu <name>`.
+- Live updates and push notifications for changes by other members, one per board and person.
+- Members panel with a soft privacy notice (data is shared in the household store).
+- Household widgets (Small and Medium) show only boards the person can see; no widget on a wall tablet.
+- Board and entry access is checked in the app and by the 20 JARVIS tools, per person and role. The tools report the
+  place (household or account) and the role for each board, and take a `household` parameter when the add-on is in more
+  than one place.
+
+### Changed
+
+- The member role of a household changes access at once: a member who becomes a guest is a viewer on their boards, and
+  one who leaves the household disappears from every board.
+- Push notifications in a household are muted in the HomeApps notification settings; the add-on has no switch for them.
+
+### Limits
+
+- In a household the limits are shared by all boards: up to 1000 documents per collection and 10 MB per installation.
+- Push notifications: 30 per hour per installation.
+- The GitHub token stays personal to each member; a member's token is not shared with the household.
+
 ## 1.0.0 - 2026-11-29
 
 First release.

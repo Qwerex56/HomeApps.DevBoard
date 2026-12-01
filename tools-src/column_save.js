@@ -1,11 +1,13 @@
-import { put, findBoard, findColumn, sortedColumns, validateText, validation, randomHex, nowIso } from './lib.js'
+import { openToolEnv, put, findBoard, findColumn, sortedColumns, validateText, validation, randomHex, nowIso, FORBIDDEN_BOARD } from './lib.js'
 
 export default async function (args, ctx) {
   const problem = validateText(args.name, 'name', 40, true)
   if (problem) return validation(problem)
-  const found = await findBoard(ctx, args.board)
+  const env = await openToolEnv(ctx)
+  const found = await findBoard(env, args.board)
   if (found.error) return found
-  const board = found.board
+  if (!found.access.canManage) return { ...FORBIDDEN_BOARD }
+  const board = JSON.parse(JSON.stringify(found.board))
   let target
   if (args.column_id) {
     const col = findColumn(board, args.column_id)
@@ -24,6 +26,7 @@ export default async function (args, ctx) {
   board.columns = others
   if (args.is_entry === true) board.entryColumnId = target.id
   board.updatedAt = nowIso()
-  await put(ctx, 'boards', board.id, board, found.doc.version)
+  const saved = await put(env, 'boards', board.id, board, found.doc.version)
+  if (saved?.error) return saved
   return { saved: true, column: { id: target.id, name: target.name, order: target.order }, entryColumn: board.entryColumnId === target.id }
 }

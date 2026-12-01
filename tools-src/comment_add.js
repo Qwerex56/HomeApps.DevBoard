@@ -1,19 +1,21 @@
-import { list, put, findBoard, findEntry, createCommentDoc, createActivityDoc, commentKey, validateText, validation, nowIso, authorLabel, settingsOf, MAX_COMMENT, MAX_DOCS } from './lib.js'
+import { openToolEnv, list, put, findBoard, findEntry, createCommentDoc, createActivityDoc, commentKey, validateText, validation, nowIso, personNameOf, MAX_COMMENT, MAX_DOCS, FORBIDDEN_BOARD } from './lib.js'
 
-// Signed with authorName from settings/config; "JARVIS · w Twoim imieniu" when there is none.
+// Signed with the person's name (settings/config, else the household name); "JARVIS · w Twoim imieniu" on an account with none.
 export default async function (args, ctx) {
   const problem = validateText(args.text, 'text', MAX_COMMENT, true)
   if (problem) return validation(problem)
-  const found = await findBoard(ctx, args.board)
+  const env = await openToolEnv(ctx)
+  const found = await findBoard(env, args.board)
   if (found.error) return found
-  const e = await findEntry(ctx, found.board, args.entry)
+  if (!found.access.canEdit) return { ...FORBIDDEN_BOARD }
+  const e = await findEntry(env, found.board, args.entry)
   if (e.error) return e
-  if ((await list(ctx, 'comments')).length >= MAX_DOCS) return validation('The comment limit (1000) is reached; delete some comments first.')
-  const author = authorLabel(await settingsOf(ctx))
+  if ((await list(env, 'comments')).length >= MAX_DOCS) return validation('The comment limit (1000) is reached; delete some comments first.')
+  const author = await personNameOf(env)
   const now = nowIso()
-  const comment = createCommentDoc(e.entry, args.text, author, true, now)
-  await put(ctx, 'comments', commentKey(comment), comment)
-  const a = createActivityDoc('comment_added', found.board, e.entry, comment.text.slice(0, 120), author, true, now)
-  await put(ctx, 'activities', a.id, a)
+  const comment = createCommentDoc(e.entry, args.text, author, true, now, env.me.id)
+  await put(env, 'comments', commentKey(comment), comment)
+  const a = createActivityDoc('comment_added', found.board, e.entry, comment.text.slice(0, 120), author, true, now, env.me.id)
+  await put(env, 'activities', a.id, a)
   return { added: true, id: comment.id, author }
 }

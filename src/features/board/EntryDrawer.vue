@@ -19,6 +19,9 @@ const preview = ref(false)
 const newComment = ref('')
 const editing = ref<string | null>(null)
 const editText = ref('')
+/** Inline confirmations (no window.confirm): the entry, or the id of a comment. */
+const confirming = ref<'entry' | string | null>(null)
+const canEdit = computed(() => b.boardAccess.value.canEdit)
 
 // Opening the drawer clears "nowe" for this entry (memory only, no write).
 onMounted(() => b.clearFresh(props.entry.id))
@@ -28,6 +31,24 @@ const current = computed(() => b.boardEntries.value.find((e) => e.id === props.e
 const comments = computed(() => b.commentsOf(props.entry.id))
 const shownLinks = computed(() => b.linksOf(current.value))
 const visibleTags = computed(() => b.board.value!.tags.filter((t) => !t.hidden || tags.value.includes(t.id)))
+// A change made by somebody else flows into the form, unless this person has already started typing in that field.
+watch(
+  () => [current.value.title, current.value.description ?? '', current.value.tags.join(), current.value.links.map((l) => l.url).join('\n')] as const,
+  ([t, d, g, l], [ot, od, og, ol]) => {
+    if (title.value === ot) title.value = t
+    if (description.value === od) description.value = d
+    if (tags.value.join() === og) tags.value = [...current.value.tags]
+    if (links.value.trim() === ol) links.value = l
+  },
+)
+// Losing the right to edit drops a comment being edited.
+watch(canEdit, (can) => {
+  if (!can) {
+    editing.value = null
+    editText.value = ''
+    confirming.value = null
+  }
+})
 const dirty = computed(
   () =>
     title.value !== current.value.title ||
@@ -45,9 +66,13 @@ async function saveComment(id: string) {
   if (c && (await b.editComment(c, editText.value))) editing.value = null
 }
 async function remove() {
-  if (window.confirm(`Usunąć wpis „${current.value.title}” razem z komentarzami?`) && (await b.deleteEntry(current.value))) emit('close')
+  confirming.value = null
+  if (await b.deleteEntry(current.value)) emit('close')
 }
-const removeComment = (c: CommentDoc) => window.confirm('Usunąć komentarz?') && b.deleteComment(c)
+async function removeComment(c: CommentDoc) {
+  confirming.value = null
+  await b.deleteComment(c)
+}
 const toggleTag = (id: string) => (tags.value = tags.value.includes(id) ? tags.value.filter((t) => t !== id) : [...tags.value, id])
 const when = (iso: string) => new Date(iso).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' })
 </script>
@@ -55,16 +80,20 @@ const when = (iso: string) => new Date(iso).toLocaleString('pl-PL', { dateStyle:
 <template>
   <Modal title="Wpis" side @close="emit('close')">
     <div class="hm-field">
-      <label class="hm-label" for="e-title">Tytuł</label>
-      <input id="e-title" v-model="title" class="hm-input" maxlength="120" />
+      <template v-if="canEdit">
+        <label class="hm-label" for="e-title">Tytuł</label>
+        <input id="e-title" v-model="title" class="hm-input" maxlength="120" />
+      </template>
+      <h3 v-else class="hm-subtitle title">{{ current.title }}</h3>
+      <p v-if="b.isHousehold.value && current.authorName" class="hm-muted hm-small">Autor: {{ current.authorName }}</p>
     </div>
     <div class="hm-field">
       <div class="hm-row hm-between">
         <label class="hm-label" for="e-desc">Opis (Markdown)</label>
-        <button type="button" class="hm-button text" @click="preview = !preview">{{ preview ? 'Edytuj' : 'Podgląd' }}</button>
+        <button v-if="canEdit" type="button" class="hm-button text" @click="preview = !preview">{{ preview ? 'Edytuj' : 'Podgląd' }}</button>
       </div>
       <!-- renderSafe escapes HTML first and allows http(s) links only -->
-      <div v-if="preview" class="md" v-html="renderSafe(description) || '<p>Brak opisu.</p>'" />
+      <div v-if="preview || !canEdit" class="md" v-html="renderSafe(canEdit ? description : (current.description ?? '')) || '<p>Brak opisu.</p>'" />
       <textarea v-else id="e-desc" v-model="description" class="hm-textarea" rows="6" maxlength="2000" />
     </div>
     <div class="hm-field">
@@ -77,6 +106,7 @@ const when = (iso: string) => new Date(iso).toLocaleString('pl-PL', { dateStyle:
           class="hm-chip"
           :class="{ active: tags.includes(t.id) }"
           :aria-pressed="tags.includes(t.id)"
+          :disabled="!canEdit"
           :style="tags.includes(t.id) ? { background: t.color, color: '#fff' } : undefined"
           @click="toggleTag(t.id)"
         >
@@ -86,15 +116,22 @@ const when = (iso: string) => new Date(iso).toLocaleString('pl-PL', { dateStyle:
     </div>
     <div class="hm-field">
       <label class="hm-label" for="e-links">Linki (po jednym w linii, do 10)</label>
-      <textarea id="e-links" v-model="links" class="hm-textarea" rows="3" placeholder="https://github.com/…/pull/12" />
+      <textarea id="e-links" v-model="links" class="hm-textarea" rows="3" placeholder="https://github.com/…/pull/12" :readonly="!canEdit" />
       <div v-if="shownLinks.length" class="hm-row wrap">
         <LinkBadge v-for="l in shownLinks" :key="l.url" :link="l" :stale="!!b.backoff.value && !!l.checkedAt" />
         <button type="button" class="hm-button secondary" :disabled="b.linksBusy.value" @click="b.refreshBoardLinks(true)">Odśwież stan</button>
       </div>
     </div>
-    <div class="hm-row">
+    <div v-if="canEdit" class="hm-row">
       <button type="button" class="hm-button" :disabled="!dirty" @click="save">Zapisz</button>
-      <button type="button" class="hm-button danger text" @click="remove">Usuń wpis</button>
+      <button type="button" class="hm-button danger text" @click="confirming = 'entry'">Usuń wpis</button>
+    </div>
+    <div aria-live="polite">
+      <div v-if="confirming === 'entry'" class="hm-row wrap">
+        <span>Usunąć wpis „{{ current.title }}” razem z komentarzami?</span>
+        <button type="button" class="hm-button danger" @click="remove">Usuń na stałe</button>
+        <button type="button" class="hm-button secondary" @click="confirming = null">Anuluj</button>
+      </div>
     </div>
 
     <h3 class="hm-subtitle">Historia</h3>
@@ -121,14 +158,21 @@ const when = (iso: string) => new Date(iso).toLocaleString('pl-PL', { dateStyle:
         </template>
         <template v-else>
           <p class="text">{{ c.text }}</p>
-          <div class="hm-row">
+          <div v-if="b.canModifyComment(c)" class="hm-row wrap">
             <button type="button" class="hm-button text" @click="((editing = c.id), (editText = c.text))">Popraw</button>
-            <button type="button" class="hm-button text danger" @click="removeComment(c)">Usuń</button>
+            <button type="button" class="hm-button text danger" @click="confirming = c.id">Usuń</button>
+          </div>
+          <div aria-live="polite">
+            <div v-if="confirming === c.id" class="hm-row wrap">
+              <span>Usunąć komentarz?</span>
+              <button type="button" class="hm-button danger" @click="removeComment(c)">Usuń</button>
+              <button type="button" class="hm-button secondary" @click="confirming = null">Anuluj</button>
+            </div>
           </div>
         </template>
       </li>
     </ul>
-    <div class="hm-field">
+ <div v-if="canEdit" class="hm-field">
       <textarea v-model="newComment" class="hm-textarea" rows="2" maxlength="2000" placeholder="Dodaj komentarz…" aria-label="Nowy komentarz" />
       <button type="button" class="hm-button" :disabled="!newComment.trim()" @click="comment">Dodaj komentarz</button>
     </div>
@@ -143,6 +187,10 @@ const when = (iso: string) => new Date(iso).toLocaleString('pl-PL', { dateStyle:
   list-style: none;
   margin: 0;
   padding: 0;
+}
+.title {
+  overflow-wrap: anywhere;
+  margin: 0;
 }
 .text {
   white-space: pre-wrap;
