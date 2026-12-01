@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
   CHUNK, authorLabel, chunkText, commentLabel, createBoardDoc, fitList, linkKind, orderAt, pageOf, parseBatch, parseGithubUrl,
-  parseLinks, parseSince, renderMarkdown, resolveRef, resolveTags, sha256Hex, FALLBACK_AUTHOR,
+  parseLinks, parseSince, putIn, renderMarkdown, resolveRef, resolveTags, sha256Hex, FALLBACK_AUTHOR,
 } from '../tools-src/lib.js'
 
 const NOW = '2026-11-29T10:00:00.000Z'
@@ -167,4 +167,13 @@ describe('small helpers', () => {
     expect(JSON.stringify(out).length).toBeLessThanOrEqual(1000)
     expect(out.omitted).toBeGreaterThan(0)
   })
+})
+
+describe('putIn conflict codes', () => {
+  for (const code of ['homemix.conflict', 'homemix.document_conflict']) {
+    it(`answers a conflict for ${code}`, async () => {
+      const ctx = { data: { put: async () => { throw Object.assign(new Error('x'), { code }) } } }
+      expect(await putIn(ctx, 'boards', 'b', {}, 'household', 1)).toMatchObject({ error: 'conflict' })
+    })
+  }
 })

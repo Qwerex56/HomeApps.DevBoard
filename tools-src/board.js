@@ -33,8 +33,9 @@ export default async function (args, ctx) {
     columns,
   }
   if (env.isHousehold) {
-    result.ownerName = (board.members ?? []).find((m) => m.userId === board.ownerId)?.name ?? null
-    result.members = effectiveMembers(board, env.liveMembers).map((m) => ({ name: m.name, role: m.role, isOwner: m.userId === board.ownerId }))
+    result.ownerName = access.ownerDeparted ? null : ((board.members ?? []).find((m) => m.userId === board.ownerId)?.name ?? null)
+    if (access.ownerDeparted) result.ownerNote = 'Bez właściciela (zarządza admin domu)'
+    result.members = effectiveMembers(board, env.liveMembers).map((m) => ({ name: m.name, role: m.role, isOwner: !access.ownerDeparted && m.userId === board.ownerId }))
   }
   // Too big for one answer: leave out the last entries.
   let omitted = 0

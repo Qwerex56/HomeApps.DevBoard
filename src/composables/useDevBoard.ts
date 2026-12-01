@@ -273,7 +273,7 @@ export function createDevBoard() {
       return true
     } catch (e) {
       const err = e as { code?: string; message?: string }
-      const message = err.code === 'homemix.conflict' ? 'Wpis zmienił się w międzyczasie.' : (err.message ?? 'Nie udało się zapisać.')
+      const message = err.code === 'homemix.conflict' || err.code === 'homemix.document_conflict' ? 'Wpis zmienił się w międzyczasie.' : (err.message ?? 'Nie udało się zapisać.')
       await homemix.toast(message, 'error').catch(() => undefined)
       await refreshAll()
       return false

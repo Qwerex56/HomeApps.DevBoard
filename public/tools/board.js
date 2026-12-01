@@ -504,7 +504,7 @@ async function putIn(ctx, collection, key, value, scope, version) {
   try {
     return await ctx.data.put(collection, key, value, version == null ? { scope } : { scope, version })
   } catch (e) {
-    if (e && e.code === 'homemix.conflict') return { ...CONFLICT }
+    if (e && (e.code === 'homemix.conflict' || e.code === 'homemix.document_conflict')) return { ...CONFLICT }
     throw e
   }
 }
@@ -607,8 +607,9 @@ export default async function (args, ctx) {
     columns,
   }
   if (env.isHousehold) {
-    result.ownerName = (board.members ?? []).find((m) => m.userId === board.ownerId)?.name ?? null
-    result.members = effectiveMembers(board, env.liveMembers).map((m) => ({ name: m.name, role: m.role, isOwner: m.userId === board.ownerId }))
+    result.ownerName = access.ownerDeparted ? null : ((board.members ?? []).find((m) => m.userId === board.ownerId)?.name ?? null)
+    if (access.ownerDeparted) result.ownerNote = 'Bez właściciela (zarządza admin domu)'
+    result.members = effectiveMembers(board, env.liveMembers).map((m) => ({ name: m.name, role: m.role, isOwner: !access.ownerDeparted && m.userId === board.ownerId }))
   }
   // Too big for one answer: leave out the last entries.
   let omitted = 0

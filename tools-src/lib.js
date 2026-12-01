@@ -503,7 +503,7 @@ export async function putIn(ctx, collection, key, value, scope, version) {
   try {
     return await ctx.data.put(collection, key, value, version == null ? { scope } : { scope, version })
   } catch (e) {
-    if (e && e.code === 'homemix.conflict') return { ...CONFLICT }
+    if (e && (e.code === 'homemix.conflict' || e.code === 'homemix.document_conflict')) return { ...CONFLICT }
     throw e
   }
 }
