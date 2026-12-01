@@ -80,6 +80,8 @@ export async function refreshLinks(input: RefreshInput): Promise<RefreshResult> 
       await input.setBackoff(new Date(input.now + BACKOFF_MS).toISOString())
       return { ...result, rateLimited: true }
     }
+    // Without a token a private repository answers 404: keep what somebody with a token saw earlier (link_cache is shared in a household).
+    if (!input.token && response.status === 404 && known?.state) continue
     const checkedAt = new Date(input.now).toISOString()
     const doc: LinkCacheDoc = response.ok
       ? { url, kind: parsed.kind, ...interpret(parsed.kind, await response.json()), checkedAt }
