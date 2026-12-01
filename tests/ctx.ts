@@ -1,4 +1,6 @@
 // An in-memory HomeMix tool context: the contract of ctx.data (two partitions, `user` and `household`) with no fetch at all.
+// Hidden hook on a test ctx: the per-run budget bookkeeping that `tool()` drives.
+export const RUN = Symbol('run')
 export type Seed = Record<string, Record<string, unknown>>
 export interface CtxOptions {
   target?: 'User' | 'Household'
@@ -20,7 +22,8 @@ export function makeCtx(seed: Seed = {}, options: CtxOptions = {}) {
   fill('user', seed)
   fill('household', options.householdSeed ?? {})
   const target = options.target ?? 'User'
-  const calls = { count: 0, run: 0, fetch: 0, members: 0 }
+  // `run` counts the ctx calls of the current tool run, `contexts` the context() calls in it (openToolEnv makes one; validation may return before it).
+  const calls = { count: 0, run: 0, contexts: 0, fetch: 0, members: 0 }
   const part = (scope?: string) => store[scope ?? 'user']
   const spend = () => {
     calls.count++
@@ -28,8 +31,8 @@ export function makeCtx(seed: Seed = {}, options: CtxOptions = {}) {
   }
   const doc = (k: string, d: { value: any; version: number }) => ({ key: k, value: JSON.parse(JSON.stringify(d.value)), version: d.version })
   const ctx = {
-    // A tool run starts with context(): the 100 call budget is per run.
-    context: async () => (calls.run = 0, {
+    // Not counted against the budget (as in HomeMix); the budget itself is per tool run, see `tool()`.
+    context: async () => (calls.contexts++, {
       installation: { id: 'inst', target },
       household: target === 'Household' ? (options.household ?? { id: 'h1', name: 'Dom Test', myRole: 'Member' }) : null,
       user: options.user ?? { id: 'u1', name: '' },
@@ -62,9 +65,24 @@ export function makeCtx(seed: Seed = {}, options: CtxOptions = {}) {
     },
   }
   const values = (c: string, scope: 'user' | 'household' = target === 'Household' ? 'household' : 'user') => Object.values(store[scope][c] ?? {}).map((d) => d.value)
-  return { ctx: ctx as any, store, calls, values }
+  const run = {
+    begin: () => (calls.run = 0, calls.contexts = 0),
+    end: () => {
+      // At most one: argument validation may return before openToolEnv, a second context() in one run would hide a budget overrun.
+      if (calls.contexts > 1) throw new Error(`A tool run calls context() once, it called ${calls.contexts} times.`)
+    },
+  }
+  return { ctx: Object.assign(ctx as any, { [RUN]: run }), store, calls, values }
 }
 
+/** A tool as HomeMix runs it: each invocation is one run with its own 100-call budget and exactly one context() call. */
 export async function tool(name: string): Promise<(args: any, ctx: any) => Promise<any>> {
-  return (await import(`../tools-src/${name}.js`)).default
+  const fn = (await import(`../tools-src/${name}.js`)).default
+  return async (args, ctx) => {
+    const run = ctx[RUN]
+    run?.begin()
+    const result = await fn(args, ctx)
+    run?.end()
+    return result
+  }
 }
