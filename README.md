@@ -73,8 +73,8 @@ not stop a technical reader. The add-on says so when you create a board and when
 > The board is visible in the app and to JARVIS only to its members and household admins. The add-on's data is stored
 > together for the whole household, so do not write passwords or secrets here.
 
-Your GitHub token and your personal settings (`authorName`, push) are private to you in the add-on, but they are still stored
-in the household's storage, so the same caveat applies to them.
+Your GitHub token and your personal settings (`authorName`, push) are private to you, also in a household: they are kept in
+your own private storage (HomeMix `user` scope), not in the household's shared storage, so other members cannot read them.
 
 ### Boards you cannot see
 
@@ -175,7 +175,7 @@ Data lives in HomeMix storage: the owner's storage on an account, the household'
 | `entries` | `{boardId}_{entryId}` | entries (cards): title, description, column, tags, links, order, author, history |
 | `comments` | `{entryId}_{commentId}` | comments, with the author and whether JARVIS wrote them |
 | `activities` | `{yyyyMMddHHmmss}_{randomHex}` | activity log (moves, new entries, comments) |
-| `settings` | `config` | your own settings: `githubToken`, `authorName`, `githubBackoffUntil`; on an account also `pushNotifications` |
+| `settings` | `config` | your own settings, always in your private `user` scope, also in a household: `githubToken`, `authorName`, `githubBackoffUntil`; on an account also `pushNotifications` |
 | `settings` | `widget` | household only: the default board for the household's widget |
 | `link_cache` | SHA-256 of the link | last GitHub state of a link and `checkedAt` |
 
@@ -224,7 +224,7 @@ npm run pack     # addon.zip with its SHA-256
 
 | | |
 |---|---|
-| `storage.user` (account) or `storage.household` (household) | the boards, entries, comments, activity, settings and the link cache |
+| `storage.user` (account) or `storage.household` (household) | the boards, entries, comments, activity and the link cache; your personal settings always in `storage.user` |
 | `household.members` | household only: the member list, to show names and roles and to enforce access |
 | `notify` | one push when a member or their assistant adds an entry or comments (only while the page is open) |
 | network `https://api.github.com` | link state, from the browser only; an optional token is kept in your own settings |
