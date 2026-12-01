@@ -320,9 +320,13 @@ export function createDevBoard() {
 
   // ---- boards ----
 
+  const requireBoard = (right: 'canManage' | 'canEdit') => {
+    if (!boardAccess.value[right]) throw new Error('Brak uprawnień do tej tablicy.')
+  }
   const saveBoardDoc = (b: BoardDoc) => save('boards', b.id, { ...b, updatedAt: nowIso() })
   const patchBoard = (mutate: (b: BoardDoc) => void) =>
     guard(() => {
+      requireBoard('canManage')
       const b = JSON.parse(JSON.stringify(board.value)) as BoardDoc
       mutate(b)
       return saveBoardDoc(b)
@@ -339,10 +343,14 @@ export function createDevBoard() {
       selectBoard(doc.id)
     })
   const updateBoard = (patch: Partial<Pick<BoardDoc, 'name' | 'description' | 'repo' | 'archived'>>) =>
-    guard(() => saveBoardDoc({ ...board.value!, ...patch }))
+    guard(() => {
+      requireBoard('canManage')
+      return saveBoardDoc({ ...board.value!, ...patch })
+    })
 
   const deleteBoard = (b: BoardDoc) =>
     guard(async () => {
+      requireBoard('canManage')
       for (const d of comments.items.value.filter((x) => x.value.boardId === b.id)) await homemix.data.delete('comments', d.key, { scope: boardScope.value })
       for (const d of entries.items.value.filter((x) => x.value.boardId === b.id)) await homemix.data.delete('entries', d.key, { scope: boardScope.value })
       for (const d of activities.items.value.filter((x) => x.value.boardId === b.id)) await homemix.data.delete('activities', d.key, { scope: boardScope.value })
@@ -366,6 +374,7 @@ export function createDevBoard() {
   const setEntryColumn = (id: string) => patchBoard((b) => void (b.entryColumnId = id))
   const deleteColumn = (id: string, targetId: string | null) =>
     guard(async () => {
+      requireBoard('canManage')
       const b = JSON.parse(JSON.stringify(board.value)) as BoardDoc
       if (b.columns.length <= 1) throw new Error('Nie da się usunąć ostatniej kolumny.')
       const inside = core.columnEntries(boardEntries.value, id) as EntryDoc[]
@@ -392,6 +401,7 @@ export function createDevBoard() {
   const toggleTagHidden = (id: string) => patchBoard((b) => void (b.tags.find((t) => t.id === id)!.hidden = !b.tags.find((t) => t.id === id)!.hidden))
   const deleteTag = (id: string) =>
     guard(async () => {
+      requireBoard('canManage')
       for (const e of boardEntries.value.filter((x) => x.tags.includes(id))) await save('entries', core.entryKey(e), { ...e, tags: e.tags.filter((t) => t !== id), updatedAt: nowIso() })
       const b = JSON.parse(JSON.stringify(board.value)) as BoardDoc
       b.tags = b.tags.filter((t) => t.id !== id)
@@ -454,6 +464,7 @@ export function createDevBoard() {
       return false
     }
     return guard(async () => {
+      requireBoard('canEdit')
       const b = board.value!
       const column = columnId ?? b.entryColumnId
       const e = core.createEntryDoc(b, { title, columnId: column }, core.columnEntries(boardEntries.value, column), nowIso(), isHousehold.value ? person() : undefined) as EntryDoc
@@ -464,6 +475,7 @@ export function createDevBoard() {
   }
   const updateEntry = (e: EntryDoc, patch: { title: string; description: string; tags: string[]; links: string }) =>
     guard(() => {
+      requireBoard('canEdit')
       const problem = core.validateText(patch.title, 'Tytuł', core.MAX_TITLE, true) ?? core.validateText(patch.description, 'Opis', core.MAX_DESCRIPTION, false)
       if (problem) throw new Error(problem)
       return save('entries', core.entryKey(e), {
@@ -477,6 +489,7 @@ export function createDevBoard() {
     })
   const moveEntry = (e: EntryDoc, columnId: string, index: number) =>
     guard(async () => {
+      requireBoard('canEdit')
       const siblings = (core.columnEntries(boardEntries.value, columnId) as EntryDoc[]).filter((x) => x.id !== e.id)
       const moved = core.moveEntryDoc(e, columnId, core.orderAt(siblings, index), author.value, nowIso(), me.value?.id) as EntryDoc
       await save('entries', core.entryKey(moved), moved)
@@ -484,6 +497,7 @@ export function createDevBoard() {
     })
   const deleteEntry = (e: EntryDoc) =>
     guard(async () => {
+      requireBoard('canEdit')
       for (const c of comments.items.value.filter((d) => d.value.entryId === e.id)) await homemix.data.delete('comments', c.key, { scope: boardScope.value })
       await del('entries', core.entryKey(e))
       await comments.refresh()
@@ -492,6 +506,7 @@ export function createDevBoard() {
   // Comments
   const addComment = (e: EntryDoc, text: string) =>
     guard(async () => {
+      requireBoard('canEdit')
       const problem = core.validateText(text, 'Komentarz', core.MAX_COMMENT, true)
       if (problem) throw new Error(problem)
       const c = core.createCommentDoc(e, text, author.value, false, nowIso(), me.value?.id) as CommentDoc
@@ -519,6 +534,7 @@ export function createDevBoard() {
   /** The board a household widget shows for people who chose none (settings/widget in the household). */
   const saveHouseholdWidget = (defaultBoardId: string | undefined) =>
     guard(async () => {
+      requireBoard('canManage')
       const version = data.householdSettings.items.value.find((d) => d.key === 'widget')?.version
       await homemix.data.put('settings', 'widget', { defaultBoardId }, { scope: 'household', version })
       await data.householdSettings.refresh()

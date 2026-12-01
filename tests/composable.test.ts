@@ -163,3 +163,54 @@ describe('household board operations', () => {
     expect(dev.canCreateBoard.value).toBe(false)
   })
 })
+
+describe('write guards of the composable', () => {
+  const refused = 'Brak uprawnień do tej tablicy.'
+  async function as(role: 'viewer' | 'editor', userId = 'bartek') {
+    const b = { ...createBoardDoc({ name: 'Dom A' }, NOW, { id: 'ania', name: 'Ania' }), members: [member(ania, 'editor'), member(bartek, role)] }
+    const w = setup({ boards: [b], me: { id: userId, name: 'Bartek' } })
+    const dev = inScope(() => createDevBoard())!
+    await flush()
+    dev.selectBoard(b.id)
+    await flush()
+    return { w, dev, b }
+  }
+  const writes = (w: ReturnType<typeof setup>) => w.calls.put.filter((p) => ['boards', 'entries', 'comments', 'settings'].includes(p[0]))
+
+  it('a viewer cannot change anything', async () => {
+    const { w, dev, b } = await as('viewer')
+    const e: any = { id: 'e1', boardId: b.id, columnId: b.columns[0].id, order: 0, title: 't', tags: [], links: [], history: [], createdAt: NOW, updatedAt: NOW }
+    const col = b.columns[0].id
+    const results = [
+      await dev.addEntry('Nowy'), await dev.updateEntry(e, { title: 'x', description: '', tags: [], links: '' }), await dev.moveEntry(e, col, 0), await dev.deleteEntry(e),
+      await dev.addComment(e, 'hej'), await dev.updateBoard({ name: 'Inna' }), await dev.deleteBoard(b), await dev.addColumn('K'), await dev.renameColumn(col, 'K'),
+      await dev.moveColumn(col, 1), await dev.setEntryColumn(col), await dev.deleteColumn(col, b.columns[1].id), await dev.addTag('x', '#fff'), await dev.toggleTagHidden('x'),
+      await dev.deleteTag('x'), await dev.saveHouseholdWidget(b.id),
+    ]
+    expect(results.every((r) => r === false)).toBe(true)
+    expect(writes(w)).toHaveLength(0)
+  })
+  it('an editor works on entries but cannot manage the board', async () => {
+    const { w, dev, b } = await as('editor')
+    expect(await dev.addEntry('Nowy')).toBe(true)
+    expect(writes(w).filter((p) => p[0] === 'entries')).toHaveLength(1)
+    expect(await dev.addColumn('K')).toBe(false)
+    expect(await dev.updateBoard({ name: 'Inna' })).toBe(false)
+    expect(await dev.deleteBoard(b)).toBe(false)
+    expect(await dev.deleteTag('x')).toBe(false)
+    expect(await dev.saveHouseholdWidget(b.id)).toBe(false)
+    expect(writes(w).filter((p) => p[0] !== 'entries')).toHaveLength(0)
+  })
+  it('the owner of a 1.0 account board still does everything', async () => {
+    const b = createBoardDoc({ name: 'Moja' }, NOW)
+    const w = setup({ target: 'User', boards: [b] })
+    const dev = inScope(() => createDevBoard())!
+    await flush()
+    dev.selectBoard(b.id)
+    await flush()
+    expect(await dev.addEntry('Nowy')).toBe(true)
+    expect(await dev.addColumn('K')).toBe(true)
+    expect(await dev.updateBoard({ name: 'Inna' })).toBe(true)
+    expect(writes(w).length).toBeGreaterThanOrEqual(3)
+  })
+})
