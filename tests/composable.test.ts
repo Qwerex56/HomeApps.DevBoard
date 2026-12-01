@@ -16,7 +16,7 @@ const bartek = { id: 'bartek', name: 'Bartek', avatarUrl: null, role: 'Member' a
 const celina = { id: 'celina', name: 'Celina', avatarUrl: null, role: 'Guest' as const }
 const member = (u: { id: string; name: string }, role: 'editor' | 'viewer') => ({ userId: u.id, role, name: u.name, avatarUrl: null, addedAt: NOW })
 
-function setup(opts: { target?: 'Household' | 'User'; role?: 'Guest' | 'Member' | 'Admin' | 'Owner'; me?: { id: string; name: string }; boards?: any[]; members?: any[]; slowContext?: boolean }) {
+function setup(opts: { target?: 'Household' | 'User'; role?: 'Guest' | 'Member' | 'Admin' | 'Owner'; me?: { id: string; name: string }; boards?: any[]; entries?: any[]; members?: any[]; slowContext?: boolean }) {
   const target = opts.target ?? 'Household'
   const me = opts.me ?? { id: 'ania', name: 'Ania' }
   const ctx = { installation: { id: 'i', target }, household: target === 'Household' ? { id: 'h', name: 'Dom', myRole: opts.role ?? 'Member' } : null, user: me }
@@ -28,7 +28,7 @@ function setup(opts: { target?: 'Household' | 'User'; role?: 'Guest' | 'Member' 
   const members = vi.fn(async () => opts.members ?? [ania, bartek, celina])
   state.homemix = {
     data: {
-      list: async (name: string, scope?: string) => (calls.list.push([name, scope]), name === 'boards' ? [...docs] : []),
+      list: async (name: string, scope?: string) => (calls.list.push([name, scope]), name === 'boards' ? [...docs] : name === 'entries' ? (opts.entries ?? []).map((e) => ({ key: `${e.boardId}_${e.id}`, value: e, version: 1, updatedBy: '', updatedAt: '' })) : []),
       put: async (...args: any[]) => {
         calls.put.push(args)
         if (args[0] === 'boards') {
@@ -152,6 +152,18 @@ describe('household board operations', () => {
     expect(dev.board.value).toBeNull()
     expect(dev.visibleBoards.value).toHaveLength(0)
     expect(dev.inaccessibleBoardId.value).toBe(b.id)
+  })
+  it('shows no entries of a board the person cannot open', async () => {
+    const b = board()
+    const e = { id: 'e1', boardId: b.id, columnId: b.columns[0].id, order: 0, title: 't', tags: [], links: [], history: [], createdAt: NOW, updatedAt: NOW }
+    const outsider = { id: 'dorota', name: 'Dorota', avatarUrl: null, role: 'Member' as const }
+    setup({ boards: [b], entries: [e], me: { id: 'dorota', name: 'Dorota' }, members: [ania, bartek, outsider] })
+    ;(globalThis as any).window.location.hash = `#/?board=${b.id}`
+    const dev = inScope(() => createDevBoard())!
+    await flush()
+    await flush()
+    expect(dev.board.value).toBeNull()
+    expect(dev.boardEntries.value).toEqual([])
   })
   it('a Guest keeps GitHub states of the session in memory and never writes link_cache', async () => {
     const b = { ...board(), members: [member(celina, 'viewer')] }

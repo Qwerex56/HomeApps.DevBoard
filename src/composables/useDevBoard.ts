@@ -163,7 +163,7 @@ export function createDevBoard() {
   const archivedBoards = computed(() => data.visibleBoards.value.filter((b) => b.archived))
   const boardAccess = computed<BoardAccess>(() => (board.value ? data.accessOf(board.value) : NO_ACCESS))
   const canCreateBoard = computed(() => !isHousehold.value || (!!myHouseholdRole.value && myHouseholdRole.value !== 'Guest'))
-  const boardEntries = computed(() => entries.items.value.map((d) => d.value).filter((e) => e.boardId === boardId.value))
+  const boardEntries = computed(() => entries.items.value.map((d) => d.value).filter((e) => !!board.value && e.boardId === board.value.id))
   const columns = computed(() => (board.value ? core.sortedColumns(board.value) : []))
   const author = computed(() => settingsValue.value.authorName?.trim() || me.value?.name || (isHousehold.value ? 'Domownik' : 'Ja'))
   const boardAuthors = computed(() => {

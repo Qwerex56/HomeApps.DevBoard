@@ -129,8 +129,8 @@ const move = (e: EntryDoc) => (moving.value = e.id)
     <ExportDialog v-if="dialog === 'export' && b.board.value" @close="dialog = null" />
     <SettingsModal v-if="dialog === 'settings'" @close="dialog = null" />
     <BoardSettingsModal v-if="(dialog === 'board' || dialog === 'members') && b.board.value" :tab="dialog === 'members' ? 'members' : 'settings'" @close="dialog = null" />
-    <EntryDrawer v-if="openedEntry" :key="openedEntry.id" :entry="openedEntry" @close="opened = null" />
-    <MoveEntryDialog v-if="movingEntry" :entry="movingEntry" @close="moving = null" />
+    <EntryDrawer v-if="openedEntry && b.board.value" :key="openedEntry.id" :entry="openedEntry" @close="opened = null" />
+    <MoveEntryDialog v-if="movingEntry && b.board.value" :entry="movingEntry" @close="moving = null" />
   </HmPage>
 </template>
 
