@@ -201,6 +201,58 @@ describe('write guards of the composable', () => {
     expect(await dev.saveHouseholdWidget(b.id)).toBe(false)
     expect(writes(w).filter((p) => p[0] !== 'entries')).toHaveLength(0)
   })
+  it.each(['viewer', 'editor'] as const)('a %s is refused every member and ownership action', async (role) => {
+    const { w, dev } = await as(role)
+    const results = [
+      await dev.addBoardMember('celina', 'viewer'),
+      await dev.setBoardMemberRole('ania', 'viewer'),
+      await dev.removeBoardMember('bartek'),
+      await dev.transferBoardOwnership('bartek'),
+    ]
+    expect(results).toEqual([false, false, false, false])
+    expect(writes(w)).toHaveLength(0)
+    expect(state.homemix.toast).toHaveBeenCalledWith(refused, 'error')
+  })
+  it('an editor is refused member actions on the board even on her own row', async () => {
+    const { w, dev } = await as('editor')
+    expect(await dev.setBoardMemberRole('bartek', 'viewer')).toBe(false)
+    expect(await dev.removeBoardMember('bartek')).toBe(false)
+    expect(writes(w)).toHaveLength(0)
+  })
+  describe('comment rights', () => {
+    const comment = (authorId: string) => ({ id: `c-${authorId}`, boardId: 'b', entryId: 'e', authorId, authorName: authorId, isAssistant: false, text: 'stary', createdAt: NOW, updatedAt: NOW }) as any
+    it("an editor cannot edit or delete another person's comment", async () => {
+      const { w, dev } = await as('editor')
+      const theirs = comment('ania')
+      expect(dev.canModifyComment(theirs)).toBe(false)
+      expect(await dev.editComment(theirs, 'nowy')).toBe(false)
+      expect(await dev.deleteComment(theirs)).toBe(false)
+      expect(writes(w)).toHaveLength(0)
+      expect(state.homemix.toast).toHaveBeenCalledWith('Brak uprawnień do tej tablicy: edytor nie może zmieniać cudzego komentarza.', 'error')
+    })
+    it('an editor can edit and delete their own comment', async () => {
+      const { w, dev } = await as('editor')
+      const own = comment('bartek')
+      expect(dev.canModifyComment(own)).toBe(true)
+      expect(await dev.editComment(own, 'nowy')).toBe(true)
+      expect(await dev.deleteComment(own)).toBe(true)
+      expect(writes(w).filter((p) => p[0] === 'comments')).toHaveLength(1)
+    })
+    it('the board manager can edit and delete any comment', async () => {
+      const b = { ...createBoardDoc({ name: 'Dom A' }, NOW, { id: 'ania', name: 'Ania' }), members: [member(ania, 'editor'), member(bartek, 'viewer')] }
+      const w = setup({ boards: [b], me: { id: 'ania', name: 'Ania' } })
+      const dev = inScope(() => createDevBoard())!
+      await flush()
+      dev.selectBoard(b.id)
+      await flush()
+      expect(dev.boardAccess.value.canManage).toBe(true)
+      const theirs = comment('bartek')
+      expect(dev.canModifyComment(theirs)).toBe(true)
+      expect(await dev.editComment(theirs, 'poprawka')).toBe(true)
+      expect(await dev.deleteComment(theirs)).toBe(true)
+      expect(writes(w).filter((p) => p[0] === 'comments')).toHaveLength(1)
+    })
+  })
   it('the owner of a 1.0 account board still does everything', async () => {
     const b = createBoardDoc({ name: 'Moja' }, NOW)
     const w = setup({ target: 'User', boards: [b] })
