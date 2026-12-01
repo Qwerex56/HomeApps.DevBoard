@@ -1,0 +1,165 @@
+import { effectScope, nextTick, shallowRef } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createBoardDoc } from '../tools-src/lib.js'
+
+const NOW = '2026-12-01T10:00:00.000Z'
+const state = vi.hoisted(() => ({ homemix: null as any, context: null as any, loaded: null as any }))
+
+vi.mock('@home-apps/vue', () => ({
+  useHomeMix: () => ({ homemix: state.homemix, context: state.context, ready: { value: true }, loaded: state.loaded }),
+}))
+
+const { createDevBoard, useDevData } = await import('../src/composables/useDevBoard')
+
+const ania = { id: 'ania', name: 'Ania', avatarUrl: null, role: 'Member' as const }
+const bartek = { id: 'bartek', name: 'Bartek', avatarUrl: null, role: 'Member' as const }
+const celina = { id: 'celina', name: 'Celina', avatarUrl: null, role: 'Guest' as const }
+const member = (u: { id: string; name: string }, role: 'editor' | 'viewer') => ({ userId: u.id, role, name: u.name, avatarUrl: null, addedAt: NOW })
+
+function setup(opts: { target?: 'Household' | 'User'; role?: 'Guest' | 'Member' | 'Admin' | 'Owner'; me?: { id: string; name: string }; boards?: any[]; members?: any[]; slowContext?: boolean }) {
+  const target = opts.target ?? 'Household'
+  const me = opts.me ?? { id: 'ania', name: 'Ania' }
+  const ctx = { installation: { id: 'i', target }, household: target === 'Household' ? { id: 'h', name: 'Dom', myRole: opts.role ?? 'Member' } : null, user: me }
+  const docs = (opts.boards ?? []).map((b) => ({ key: b.id, value: b, version: 1, updatedBy: '', updatedAt: '' }))
+  const calls: { list: [string, string | undefined][]; put: any[] } = { list: [], put: [] }
+  state.context = shallowRef(opts.slowContext ? null : ctx)
+  let release: () => void = () => undefined
+  state.loaded = opts.slowContext ? new Promise<void>((r) => (release = () => ((state.context.value = ctx), r()))) : Promise.resolve(ctx)
+  const members = vi.fn(async () => opts.members ?? [ania, bartek, celina])
+  state.homemix = {
+    data: {
+      list: async (name: string, scope?: string) => (calls.list.push([name, scope]), name === 'boards' ? [...docs] : []),
+      put: async (...args: any[]) => {
+        calls.put.push(args)
+        if (args[0] === 'boards') {
+          const at = docs.findIndex((d) => d.key === args[1])
+          docs[at] = { ...docs[at], value: JSON.parse(JSON.stringify(args[2])), version: docs[at].version + 1 }
+        }
+        return { version: 2 }
+      },
+      delete: async () => undefined,
+    },
+    members,
+    on: () => () => undefined,
+    push: vi.fn(),
+    toast: vi.fn(async () => undefined),
+  }
+  return { calls, members, release }
+}
+const flush = async () => {
+  for (let i = 0; i < 6; i++) await Promise.resolve()
+  await nextTick()
+}
+const inScope = <T>(fn: () => T) => effectScope().run(fn)!
+
+beforeEach(() => {
+  ;(globalThis as any).window = { location: { hash: '' }, fetch: vi.fn() }
+  ;(globalThis as any).history = { replaceState: vi.fn() }
+})
+
+describe('useDevData scopes', () => {
+  it('waits for the context, then reads the household partition (and settings from user)', async () => {
+    const w = setup({ slowContext: true })
+    inScope(() => useDevData())
+    await flush()
+    expect(w.calls.list).toEqual([])
+    w.release()
+    await flush()
+    const scopes = Object.fromEntries(w.calls.list.map(([n, s]) => [n + (n === 'settings' ? `:${s}` : ''), s]))
+    expect(scopes.boards).toBe('household')
+    expect(scopes.entries).toBe('household')
+    expect(scopes.link_cache).toBe('household')
+    expect(scopes['settings:user']).toBe('user')
+    expect(scopes['settings:household']).toBe('household')
+  })
+  it('an account reads user only and never asks for household settings or members', async () => {
+    const w = setup({ target: 'User' })
+    inScope(() => useDevData())
+    await flush()
+    expect(w.calls.list.every(([, s]) => s === 'user')).toBe(true)
+    expect(w.members).not.toHaveBeenCalled()
+  })
+  it('never asks a Guest for members; a Member does', async () => {
+    const guest = setup({ role: 'Guest', me: { id: 'celina', name: 'Celina' } })
+    const g = inScope(() => useDevData())!
+    await flush()
+    expect(guest.members).not.toHaveBeenCalled()
+    expect(g.liveMembers.value).toBeNull()
+    const member = setup({ role: 'Member' })
+    const m = inScope(() => useDevData())!
+    await flush()
+    expect(member.members).toHaveBeenCalledTimes(1)
+    expect(m.liveMembers.value).toHaveLength(3)
+  })
+})
+
+describe('household board operations', () => {
+  const board = () => ({ ...createBoardDoc({ name: 'Dom A' }, NOW, { id: 'ania', name: 'Ania' }), members: [member(ania, 'editor'), member(bartek, 'viewer')] })
+
+  async function open(extra: Parameters<typeof setup>[0] = {}) {
+    const b = board()
+    const w = setup({ boards: [b], ...extra })
+    const dev = inScope(() => createDevBoard())!
+    await flush()
+    dev.selectBoard(b.id)
+    await flush()
+    return { w, dev, b }
+  }
+  const saved = (w: ReturnType<typeof setup>) => w.calls.put.filter((p) => p[0] === 'boards').at(-1)![2]
+
+  it('promotes a viewer to editor when ownership moves, in one write with the version', async () => {
+    const { w, dev, b } = await open()
+    expect(await dev.transferBoardOwnership('bartek')).toBe(true)
+    const doc = saved(w)
+    expect(doc.ownerId).toBe('bartek')
+    expect(doc.members.find((m: any) => m.userId === 'bartek').role).toBe('editor')
+    expect(doc.members.find((m: any) => m.userId === 'ania').role).toBe('editor')
+    expect(w.calls.put.at(-1)![3]).toMatchObject({ scope: 'household', version: 1 })
+    expect(b.ownerId).toBe('ania')
+  })
+  it('refuses to hand the board to the owner again or to a guest', async () => {
+    const { w, dev } = await open()
+    expect(await dev.transferBoardOwnership('ania')).toBe(false)
+    expect(await dev.transferBoardOwnership('celina')).toBe(false)
+    expect(w.calls.put.filter((p) => p[0] === 'boards')).toHaveLength(0)
+  })
+  it('refuses to remove the active owner, forces a guest to be a viewer', async () => {
+    const { w, dev } = await open()
+    expect(await dev.removeBoardMember('ania')).toBe(false)
+    expect(await dev.addBoardMember('celina', 'editor')).toBe(true)
+    expect(saved(w).members.find((m: any) => m.userId === 'celina').role).toBe('viewer')
+    expect(await dev.setBoardMemberRole('celina', 'editor')).toBe(true)
+    expect(saved(w).members.find((m: any) => m.userId === 'celina').role).toBe('viewer')
+  })
+  it('lets an editor member see but not manage', async () => {
+    const b = { ...board(), ownerId: 'ania', members: [member(ania, 'editor'), member(bartek, 'editor')] }
+    const w = setup({ boards: [b], me: { id: 'bartek', name: 'Bartek' } })
+    const dev = inScope(() => createDevBoard())!
+    await flush()
+    dev.selectBoard(b.id)
+    await flush()
+    expect(dev.boardAccess.value).toMatchObject({ canView: true, canEdit: true, canManage: false })
+    expect(await dev.addBoardMember('celina', 'viewer')).toBe(false)
+    expect(w.calls.put.filter((p) => p[0] === 'boards')).toHaveLength(0)
+  })
+  it('a person outside the board sees "no access" for its address and nothing else', async () => {
+    const b = board()
+    setup({ boards: [b], me: { id: 'dorota', name: 'Dorota' }, members: [ania, bartek, { id: 'dorota', name: 'Dorota', avatarUrl: null, role: 'Member' }] })
+    ;(globalThis as any).window.location.hash = `#/?board=${b.id}`
+    const dev = inScope(() => createDevBoard())!
+    await flush()
+    await flush()
+    expect(dev.board.value).toBeNull()
+    expect(dev.visibleBoards.value).toHaveLength(0)
+    expect(dev.inaccessibleBoardId.value).toBe(b.id)
+  })
+  it('a Guest keeps GitHub states of the session in memory and never writes link_cache', async () => {
+    const b = { ...board(), members: [member(celina, 'viewer')] }
+    const w = setup({ boards: [b], role: 'Guest', me: { id: 'celina', name: 'Celina' } })
+    const dev = inScope(() => createDevBoard())!
+    await flush()
+    expect(dev.cacheDocs.value).toEqual([])
+    expect(w.calls.put).toEqual([])
+    expect(dev.canCreateBoard.value).toBe(false)
+  })
+})
