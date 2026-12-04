@@ -130,6 +130,24 @@ and no numbers.
 - **Changing tools ask first.** JARVIS asks the owner to confirm each of the 13 changing tools, unless the owner chooses
   "Tak, nie pytaj więcej" for that tool.
 
+## Events
+
+For other apps and automations, the add-on announces these on the HomeApps event bus, for changes made in the app and by
+JARVIS. The installer accepts the list on the consent screen.
+
+| Type | When | Data |
+|---|---|---|
+| `entry.added` | an entry is added | `boardId`, `entryId`, `columnId` |
+| `entry.moved` | an entry moves to another column | `boardId`, `entryId`, `fromColumnId`, `toColumnId` |
+| `entry.updated` | an entry's title, description, tags or links are saved | `boardId`, `entryId` |
+| `entry.deleted` | an entry is deleted | `boardId`, `entryId` |
+| `comment.added` | a comment is added | `boardId`, `entryId`, `commentId`, `byAssistant` |
+
+- Summaries are fixed sentences and the data holds ids only: in a household every member sees the events, also of boards
+  they are not on (they see that something changed, not what).
+- Announcing is best effort: above 60 events a minute per installation an event is dropped; the change is still saved.
+- Deleting a board or a column, and deleting a tag, announce nothing for the entries they change.
+
 ## JARVIS tools
 
 The add-on has 20 tools, named `devboard_<name>`. HomeMix allows 20 per add-on. Seven read, thirteen change data.

@@ -314,6 +314,23 @@ export function createActivityDoc(type, board, entry, details, by, isAssistant, 
   return doc
 }
 
+// ---- events on the HomeApps bus (homemix.json events.publishes) ----
+// Members of a household see its events, also those who are not on the board: ids only, never titles, names or texts.
+
+const entryIds = (entry) => ({ boardId: entry.boardId, entryId: entry.id })
+export const entryAddedEvent = (entry) => ['entry.added', 'Dodano wpis na tablicy.', { ...entryIds(entry), columnId: entry.columnId }]
+export const entryMovedEvent = (entry, fromColumnId) => ['entry.moved', 'Przeniesiono wpis na tablicy.', { ...entryIds(entry), fromColumnId, toColumnId: entry.columnId }]
+export const entryUpdatedEvent = (entry) => ['entry.updated', 'Zmieniono wpis na tablicy.', entryIds(entry)]
+export const entryDeletedEvent = (entry) => ['entry.deleted', 'Usunięto wpis z tablicy.', entryIds(entry)]
+export const commentAddedEvent = (comment) => ['comment.added', 'Dodano komentarz na tablicy.', { boardId: comment.boardId, entryId: comment.entryId, commentId: comment.id, byAssistant: !!comment.isAssistant }]
+
+/** Best effort: the change is already saved, so a refused announcement (limit, consent) does not fail it. */
+export async function announce(ctx, [type, summary, data]) {
+  try {
+    await ctx.events.publish(type, summary, data)
+  } catch {}
+}
+
 export const columnName = (board, id) => board.columns.find((c) => c.id === id)?.name ?? id
 
 /** The ISO time to read activity from: `since` when valid, else 7 days before `nowMs`. */
