@@ -1,4 +1,4 @@
-import { openToolEnv, list, remove, findBoard, findEntry, commentKey, entryKey, WRITE_BUDGET, FORBIDDEN_BOARD } from './lib.js'
+import { openToolEnv, list, remove, findBoard, findEntry, commentKey, entryKey, WRITE_BUDGET, FORBIDDEN_BOARD, announce, entryDeletedEvent } from './lib.js'
 
 export default async function (args, ctx) {
   const env = await openToolEnv(ctx)
@@ -13,5 +13,6 @@ export default async function (args, ctx) {
   if (comments.length > pass.length)
     return { deleted: false, partial: true, remaining: comments.length - pass.length, message: 'Part of the comments was deleted; call entry_delete again to finish.' }
   await remove(env, 'entries', entryKey(e.entry))
+  await announce(ctx, entryDeletedEvent(e.entry))
   return { deleted: true, title: e.entry.title, comments: comments.length }
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0 - 2026-12-04
+
+Needs HomeApps 3.1.0. Updating asks the installer for consent again.
+
+### Added
+
+- Events on the HomeApps event bus: `entry.added`, `entry.moved` (to another column), `entry.updated`, `entry.deleted`
+  and `comment.added`, announced for changes made in the app and by JARVIS. They carry ids only.
+
+### Limits
+
+- 60 events a minute per installation; above that an event is dropped and the change is still saved.
+- Deleting a board or a column, and deleting a tag, announce nothing for the entries they change.
+
 ## 1.1.0 - 2026-12-01
 
 Household boards. The add-on can now be installed in a household as well as on an account; the two installations are

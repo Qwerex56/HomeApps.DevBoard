@@ -1,4 +1,4 @@
-import { openToolEnv, list, put, findBoard, findColumn, resolveRef, columnEntries, orderAt, moveEntryDoc, createActivityDoc, columnName, parseBatch, validation, nowIso, personNameOf, assistantActorLabel, entryKey, MAX_BATCH, FORBIDDEN_BOARD } from './lib.js'
+import { openToolEnv, list, put, findBoard, findColumn, resolveRef, columnEntries, orderAt, moveEntryDoc, createActivityDoc, columnName, parseBatch, validation, nowIso, personNameOf, assistantActorLabel, entryKey, MAX_BATCH, FORBIDDEN_BOARD, announce, entryMovedEvent } from './lib.js'
 
 // One entry ('entry' + 'target_column') or up to 10 in 'batch_json': [{ entry, target_column, target_order? }]. target_order is the 0-based place in the column, default the top.
 export default async function (args, ctx) {
@@ -42,6 +42,7 @@ export default async function (args, ctx) {
     if (next.columnId !== current.columnId) {
       const a = createActivityDoc('entry_moved', board, next, `${columnName(board, current.columnId)} -> ${step.column.name}`, personName, true, now, env.me.id)
       await put(env, 'activities', a.id, a)
+      await announce(ctx, entryMovedEvent(next, current.columnId))
     }
     moved.push({ id: next.id, title: next.title, column: step.column.name })
   }

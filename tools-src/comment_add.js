@@ -1,4 +1,4 @@
-import { openToolEnv, list, put, findBoard, findEntry, createCommentDoc, createActivityDoc, commentKey, validateText, validation, nowIso, personNameOf, MAX_COMMENT, MAX_DOCS, FORBIDDEN_BOARD } from './lib.js'
+import { openToolEnv, list, put, findBoard, findEntry, createCommentDoc, createActivityDoc, commentKey, validateText, validation, nowIso, personNameOf, MAX_COMMENT, MAX_DOCS, FORBIDDEN_BOARD, announce, commentAddedEvent } from './lib.js'
 
 // Signed with the person's name (settings/config, else the household name); "JARVIS · w Twoim imieniu" on an account with none.
 export default async function (args, ctx) {
@@ -17,5 +17,6 @@ export default async function (args, ctx) {
   await put(env, 'comments', commentKey(comment), comment)
   const a = createActivityDoc('comment_added', found.board, e.entry, comment.text.slice(0, 120), author, true, now, env.me.id)
   await put(env, 'activities', a.id, a)
+  await announce(ctx, commentAddedEvent(comment))
   return { added: true, id: comment.id, author }
 }

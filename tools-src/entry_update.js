@@ -1,4 +1,4 @@
-import { openToolEnv, put, findBoard, findEntry, resolveTags, parseLinks, validateText, validation, nowIso, MAX_TITLE, MAX_DESCRIPTION, FORBIDDEN_BOARD } from './lib.js'
+import { openToolEnv, put, findBoard, findEntry, resolveTags, parseLinks, validateText, validation, nowIso, MAX_TITLE, MAX_DESCRIPTION, FORBIDDEN_BOARD, announce, entryUpdatedEvent } from './lib.js'
 
 export default async function (args, ctx) {
   const problem = (args.title !== undefined ? validateText(args.title, 'title', MAX_TITLE, true) : null) ?? validateText(args.description, 'description', MAX_DESCRIPTION, false)
@@ -20,5 +20,6 @@ export default async function (args, ctx) {
   if (args.links !== undefined) entry.links = parseLinks(args.links, entry.links)
   const saved = await put(env, 'entries', `${entry.boardId}_${entry.id}`, entry, e.doc.version)
   if (saved?.error) return saved
+  await announce(ctx, entryUpdatedEvent(entry))
   return { updated: true, id: entry.id, title: entry.title }
 }

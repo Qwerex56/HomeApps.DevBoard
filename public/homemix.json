@@ -1,9 +1,9 @@
 {
   "homemixVersion": 1,
   "id": "devboard",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "requires": {
-    "homeApps": "2.4.0"
+    "homeApps": "3.1.0"
   },
   "name": {
     "pl": "Tablica dev",
@@ -57,6 +57,100 @@
     "https://api.github.com"
   ],
   "permissions": [],
+  "events": {
+    "publishes": [
+      {
+        "type": "entry.added",
+        "title": {
+          "pl": "Dodano wpis",
+          "en": "Entry added"
+        },
+        "data": {
+          "boardId": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "columnId": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "entry.moved",
+        "title": {
+          "pl": "Przeniesiono wpis",
+          "en": "Entry moved"
+        },
+        "data": {
+          "boardId": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "fromColumnId": {
+            "type": "string"
+          },
+          "toColumnId": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "entry.updated",
+        "title": {
+          "pl": "Zmieniono wpis",
+          "en": "Entry updated"
+        },
+        "data": {
+          "boardId": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "entry.deleted",
+        "title": {
+          "pl": "Usunięto wpis",
+          "en": "Entry deleted"
+        },
+        "data": {
+          "boardId": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string"
+          }
+        }
+      },
+      {
+        "type": "comment.added",
+        "title": {
+          "pl": "Dodano komentarz",
+          "en": "Comment added"
+        },
+        "data": {
+          "boardId": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "commentId": {
+            "type": "string"
+          },
+          "byAssistant": {
+            "type": "boolean"
+          }
+        }
+      }
+    ]
+  },
   "jarvis": true,
   "tools": [
     {

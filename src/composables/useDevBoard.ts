@@ -296,6 +296,9 @@ export function createDevBoard() {
     await activities.refresh()
   }
 
+  /** Not awaited by the change itself: a refused announcement never turns a saved change into an error. */
+  const announce = (event: unknown[]) => void core.announce(homemix, event)
+
   // ---- notifications to the other people of the board ----
 
   const getRecipients = (id: string): string[] => {
@@ -469,16 +472,17 @@ export function createDevBoard() {
       const column = columnId ?? b.entryColumnId
       const e = core.createEntryDoc(b, { title, columnId: column }, core.columnEntries(boardEntries.value, column), nowIso(), isHousehold.value ? person() : undefined) as EntryDoc
       await save('entries', core.entryKey(e), e)
+      announce(core.entryAddedEvent(e))
       await logActivity('entry_created', b, e, 'Dodano wpis')
       tellOthers(b, `${author.value} dodał(a): ${e.title}`)
     })
   }
   const updateEntry = (e: EntryDoc, patch: { title: string; description: string; tags: string[]; links: string }) =>
-    guard(() => {
+    guard(async () => {
       requireBoard('canEdit')
       const problem = core.validateText(patch.title, 'Tytuł', core.MAX_TITLE, true) ?? core.validateText(patch.description, 'Opis', core.MAX_DESCRIPTION, false)
       if (problem) throw new Error(problem)
-      return save('entries', core.entryKey(e), {
+      await save('entries', core.entryKey(e), {
         ...e,
         title: patch.title.trim(),
         description: patch.description.trim() || undefined,
@@ -486,6 +490,7 @@ export function createDevBoard() {
         links: core.parseLinks(patch.links, e.links),
         updatedAt: nowIso(),
       })
+      announce(core.entryUpdatedEvent(e))
     })
   const moveEntry = (e: EntryDoc, columnId: string, index: number) =>
     guard(async () => {
@@ -493,13 +498,16 @@ export function createDevBoard() {
       const siblings = (core.columnEntries(boardEntries.value, columnId) as EntryDoc[]).filter((x) => x.id !== e.id)
       const moved = core.moveEntryDoc(e, columnId, core.orderAt(siblings, index), author.value, nowIso(), me.value?.id) as EntryDoc
       await save('entries', core.entryKey(moved), moved)
-      if (moved.columnId !== e.columnId) await logActivity('entry_moved', board.value!, moved, `${core.columnName(board.value, e.columnId)} -> ${core.columnName(board.value, columnId)}`)
+      if (moved.columnId === e.columnId) return
+      announce(core.entryMovedEvent(moved, e.columnId))
+      await logActivity('entry_moved', board.value!, moved, `${core.columnName(board.value, e.columnId)} -> ${core.columnName(board.value, columnId)}`)
     })
   const deleteEntry = (e: EntryDoc) =>
     guard(async () => {
       requireBoard('canEdit')
       for (const c of comments.items.value.filter((d) => d.value.entryId === e.id)) await homemix.data.delete('comments', c.key, { scope: boardScope.value })
       await del('entries', core.entryKey(e))
+      announce(core.entryDeletedEvent(e))
       await comments.refresh()
     })
 
@@ -511,6 +519,7 @@ export function createDevBoard() {
       if (problem) throw new Error(problem)
       const c = core.createCommentDoc(e, text, author.value, false, nowIso(), me.value?.id) as CommentDoc
       await save('comments', core.commentKey(c), c)
+      announce(core.commentAddedEvent(c))
       await logActivity('comment_added', board.value!, e, c.text.slice(0, 120))
       tellOthers(board.value!, `${author.value} skomentował(a): ${e.title}`)
     })

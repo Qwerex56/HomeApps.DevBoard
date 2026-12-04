@@ -1,4 +1,4 @@
-import { openToolEnv, list, put, findBoard, columnEntries, createEntryDoc, createActivityDoc, resolveTags, parseLinks, parseBatch, validateText, validation, nowIso, personNameOf, authorOf, MAX_BATCH, MAX_DOCS, MAX_TITLE, MAX_DESCRIPTION, FORBIDDEN_BOARD } from './lib.js'
+import { openToolEnv, list, put, findBoard, columnEntries, createEntryDoc, createActivityDoc, resolveTags, parseLinks, parseBatch, validateText, validation, nowIso, personNameOf, authorOf, MAX_BATCH, MAX_DOCS, MAX_TITLE, MAX_DESCRIPTION, FORBIDDEN_BOARD, announce, entryAddedEvent } from './lib.js'
 
 // One entry (title, ...) or up to 10 in 'batch_json': [{ title, description?, tags?, links? }]. They land on top of the entry column.
 export default async function (args, ctx) {
@@ -38,6 +38,7 @@ export default async function (args, ctx) {
     await put(env, 'entries', `${board.id}_${entry.id}`, entry)
     const activity = createActivityDoc('entry_created', board, entry, 'Dodano wpis', by, true, now, env.me.id)
     await put(env, 'activities', activity.id, activity)
+    await announce(ctx, entryAddedEvent(entry))
     created.push({ id: entry.id, title: entry.title })
   }
   return { created: created.length, entries: created }
